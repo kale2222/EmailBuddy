@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
+from app.db.migrations import normalize_thread_subject
 from app.providers.base import RawEmail
 
 
@@ -37,6 +38,8 @@ class EmailRepository:
             "is_handled": bool(row["is_handled"]),
             "is_starred": bool(row["is_starred"]),
             "has_attachments": bool(row["has_attachments"]) if "has_attachments" in row.keys() else False,
+            "thread_key": row["thread_key"] if "thread_key" in row.keys() else "",
+            "thread_count": int(row["thread_count"]) if "thread_count" in row.keys() and row["thread_count"] else 1,
             "analysis_status": row["analysis_status"],
             "analysis_error": row["analysis_error"],
             "analysis": (
@@ -67,14 +70,15 @@ class EmailRepository:
         now = utc_now_iso()
         with self.db.connect() as conn:
             for mail in raw_emails:
+                tkey = normalize_thread_subject(mail.subject)
                 cur = conn.execute(
                     """
                     INSERT OR IGNORE INTO emails (
                         account_id, message_uid, message_id, subject, sender_name,
                         sender_email, received_at, snippet, body_text, body_html,
                         in_reply_to, references_header, list_unsubscribe, has_attachments,
-                        is_handled, is_starred, analysis_status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'pending', ?)
+                        thread_key, is_handled, is_starred, analysis_status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'pending', ?)
                     """,
                     (
                         account_id,
@@ -91,6 +95,7 @@ class EmailRepository:
                         mail.references_header,
                         mail.list_unsubscribe,
                         1 if mail.has_attachments else 0,
+                        tkey,
                         now,
                     ),
                 )
@@ -103,6 +108,8 @@ class EmailRepository:
         *,
         account_id: int | None = None,
         days: int | None = None,
+        q: str | None = None,
+        group_threads: bool = True,
         hide_handled: bool = False,
         only_starred: bool = False,
         exclude_noise: bool = False,
@@ -115,13 +122,18 @@ class EmailRepository:
             params.append(account_id)
         if days is not None and days > 0:
             if days == 1:
-                # Local start of today so "今天" matches the user's calendar day
                 local_today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
                 cutoff = local_today.astimezone(timezone.utc).isoformat()
             else:
                 cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
             clauses.append("e.received_at >= ?")
             params.append(cutoff)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append(
+                "(e.subject LIKE ? OR e.sender_name LIKE ? OR e.sender_email LIKE ? OR e.body_text LIKE ? OR COALESCE(ea.summary, '') LIKE ?)"
+            )
+            params.extend([like, like, like, like, like])
         if hide_handled:
             clauses.append("e.is_handled = 0")
         if only_starred:
@@ -130,7 +142,8 @@ class EmailRepository:
             clauses.append("(ea.category IS NULL OR ea.category != 'noise')")
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.append(limit)
+        fetch_limit = limit * 2 if group_threads else limit
+        params.append(fetch_limit)
 
         with self.db.connect() as conn:
             rows = conn.execute(
@@ -150,7 +163,28 @@ class EmailRepository:
                 """,
                 params,
             ).fetchall()
-        return [self.serialize(r, include_body=False) for r in rows]
+
+        serialized = [self.serialize(r, include_body=False) for r in rows]
+        if not group_threads or (q and q.strip()):
+            return serialized[:limit]
+
+        # Collapse multi-turn threads by (account_id, thread_key), keeping the newest email as primary card.
+        grouped: list[dict[str, Any]] = []
+        seen_threads: dict[tuple[int, str], dict[str, Any]] = {}
+        for item in serialized:
+            tkey = (item.get("thread_key") or "").strip()
+            if not tkey:
+                grouped.append(item)
+                continue
+            key = (item["account_id"], tkey)
+            if key not in seen_threads:
+                item["thread_count"] = 1
+                seen_threads[key] = item
+                grouped.append(item)
+            else:
+                seen_threads[key]["thread_count"] += 1
+
+        return grouped[:limit]
 
     def get_detail(self, email_id: int) -> dict[str, Any] | None:
         with self.db.connect() as conn:
@@ -169,7 +203,61 @@ class EmailRepository:
                 """,
                 (email_id,),
             ).fetchone()
-        return self.serialize(row, include_body=True) if row else None
+            if not row:
+                return None
+
+            detail = self.serialize(row, include_body=True)
+            tkey = (row["thread_key"] or "").strip()
+            history_rows = []
+            if tkey:
+                history_rows = conn.execute(
+                    """
+                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                           e.snippet, e.body_text
+                    FROM emails e
+                    WHERE e.account_id = ? AND e.thread_key = ? AND e.id != ?
+                    ORDER BY e.received_at DESC
+                    LIMIT 20
+                    """,
+                    (row["account_id"], tkey, email_id),
+                ).fetchall()
+
+        detail["thread_history"] = [dict(h) for h in history_rows]
+        detail["thread_count"] = 1 + len(history_rows)
+        return detail
+
+    def list_unnotified_urgent(self, hours: int = 24) -> list[dict[str, Any]]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT e.id, e.subject, e.sender_name, e.received_at,
+                       a.name AS account_name, ea.summary, ea.event_time
+                FROM emails e
+                JOIN accounts a ON a.id = e.account_id
+                JOIN email_analyses ea ON ea.email_id = e.id
+                WHERE ea.category = 'action_required'
+                  AND e.is_handled = 0
+                  AND e.notified_at IS NULL
+                  AND e.received_at >= ?
+                ORDER BY e.received_at DESC
+                LIMIT 10
+                """,
+                (cutoff,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_notified(self, email_ids: list[int]) -> int:
+        if not email_ids:
+            return 0
+        now = utc_now_iso()
+        placeholders = ",".join("?" for _ in email_ids)
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE emails SET notified_at = ? WHERE id IN ({placeholders}) AND notified_at IS NULL",
+                (now, *email_ids),
+            )
+        return cur.rowcount
 
     def update_state(
         self, email_id: int, *, is_handled: bool | None = None, is_starred: bool | None = None

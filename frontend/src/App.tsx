@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, MailPlus, RotateCcw, Sparkles } from "lucide-react";
+import { Bell, BellOff, ChevronDown, ChevronRight, MailPlus, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { api } from "./api/client";
 import { BriefingCard } from "./components/BriefingCard";
 import { EmailCard } from "./components/EmailCard";
 import { EmailDrawer } from "./components/EmailDrawer";
@@ -42,9 +43,15 @@ export default function App() {
   const [activeView, setActiveView] = useState<ViewFilter>("all");
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [timeWindow, setTimeWindow] = useState<TimeWindow>(7);
+  const [searchQuery, setSearchQuery] = useState("");
   const [hideHandled, setHideHandled] = useState(false);
   const [noiseExpanded, setNoiseExpanded] = useState(false);
   const [expiredEventsExpanded, setExpiredEventsExpanded] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission>(
+    typeof Notification !== "undefined" ? Notification.permission : "denied"
+  );
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastVisibilitySyncRef = useRef<number>(Date.now());
 
   const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -56,7 +63,7 @@ export default function App() {
     data: emails = [],
     isLoading: emailsLoading,
     error: emailsError,
-  } = useEmails(selectedAccountId, timeWindow, hideHandled);
+  } = useEmails(selectedAccountId, timeWindow, searchQuery, hideHandled);
   const { data: drawerDetail, isLoading: drawerLoading } = useEmailDetail(selectedEmailId);
 
   const updateState = useUpdateEmailState();
@@ -86,6 +93,82 @@ export default function App() {
       startSync({ days: settings.sync_days || 7 });
     }
   }, [accounts, settings, isRunning, startSync]);
+
+  // Silent incremental refresh when returning to tab (throttled to >= 3 min)
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (accounts.length === 0 || isRunning) return;
+      const now = Date.now();
+      if (now - lastVisibilitySyncRef.current < 3 * 60_000) return;
+      lastVisibilitySyncRef.current = now;
+      startSync({ days: settings?.sync_days || 7 });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [accounts.length, isRunning, settings?.sync_days, startSync]);
+
+  // Keyboard shortcuts: "/" focuses search, "r" triggers sync, "Esc" clears search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if (e.key === "/" && !isTyping && !settingsOpen) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "r" && !isTyping && !settingsOpen && !isRunning && accounts.length > 0) {
+        e.preventDefault();
+        startSync({ account_id: selectedAccountId, days: settings?.sync_days || 7 });
+      } else if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, isRunning, accounts.length, selectedAccountId, settings?.sync_days, startSync]);
+
+  // Tab title badge for unhandled urgent action_required items
+  const unhandledUrgentCount = useMemo(
+    () => emails.filter((e) => e.analysis?.category === "action_required" && !e.is_handled).length,
+    [emails]
+  );
+  useEffect(() => {
+    document.title =
+      unhandledUrgentCount > 0
+        ? `(${unhandledUrgentCount}) EmailBuddy — 多邮箱 AI 伙伴`
+        : "EmailBuddy — 多邮箱 AI 伙伴";
+  }, [unhandledUrgentCount]);
+
+  // Deduplicated Mac/Browser desktop notification for newly arrived urgent action_required emails
+  useEffect(() => {
+    if (notifPermission !== "granted" || typeof Notification === "undefined") return;
+    if (isRunning || accounts.length === 0) return;
+
+    api
+      .getPendingNotifications()
+      .then((res) => {
+        if (!res.items.length) return;
+        const ids = res.items.map((i) => i.id);
+        const first = res.items[0];
+        const title =
+          res.items.length === 1
+            ? `EmailBuddy 新待办 · ${first.account_name}`
+            : `EmailBuddy 收到 ${res.items.length} 封新待办邮件`;
+        const body =
+          res.items.length === 1
+            ? first.summary || first.subject
+            : `${first.summary || first.subject} 等 ${res.items.length} 项`;
+        new Notification(title, { body });
+        api.ackNotifications(ids).catch(() => {});
+      })
+      .catch(() => {});
+  }, [activeJob?.finished_at, notifPermission, isRunning, accounts.length]);
 
   const drawerEmail = useMemo(() => {
     if (selectedEmailId === null) return null;
@@ -216,7 +299,59 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {/* Search Input ("/" shortcut) */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索邮件… (按 /)"
+                className="h-7 w-44 rounded-lg border border-zinc-200 bg-zinc-50/70 pr-7 pl-8 text-xs text-zinc-800 outline-none transition placeholder:text-zinc-400 focus:w-56 focus:border-zinc-900 focus:bg-white"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery("")}
+                  aria-label="清空搜索"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {typeof Notification !== "undefined" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  if (notifPermission === "granted") {
+                    setBanner("待办桌面提醒已开启：收到新的红色「待办与截止」邮件时将提醒一次");
+                    return;
+                  }
+                  const perm = await Notification.requestPermission();
+                  setNotifPermission(perm);
+                  setBanner(
+                    perm === "granted"
+                      ? "已开启桌面提醒 ✓（仅针对新的「待办与截止」邮件，绝不打扰）"
+                      : "未授予浏览器通知权限，可在浏览器地址栏左侧重新开启"
+                  );
+                }}
+                title="开启/查看待办桌面提醒"
+                className={notifPermission === "granted" ? "text-emerald-700" : "text-zinc-500"}
+              >
+                {notifPermission === "granted" ? (
+                  <Bell className="h-3.5 w-3.5" />
+                ) : (
+                  <BellOff className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden lg:inline">
+                  {notifPermission === "granted" ? "提醒已开" : "待办提醒"}
+                </span>
+              </Button>
+            )}
+
             {unanalyzedEmails.length > 0 && (
               <Button
                 variant="outline"

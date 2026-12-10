@@ -2,11 +2,12 @@
 
 一个本地运行的多邮箱聚合与 AI 邮件伙伴（Mail Agent），帮助你把高校邮箱、QQ 邮箱和各类企业邮箱集中到一起，自动过滤低价值噪音，快速掌握今日动态与本周重要事项（如学校活动、学术通知、截止日期等）。
 
-## 核心特性（MVP 规划）
+## 核心特性（v1.0 已发布）
 
-- **多邮箱只读聚合**：支持标准 IMAP（QQ 邮箱、163、高校企业邮/Coremail/腾讯企业邮及自定义 IMAP），绝不改动原邮箱状态，并为后续接入 Gmail OAuth2 预留抽象层。
-- **两段式 AI 筛选与简报**：本地 VIP/屏蔽规则 + OpenAI 兼容模型（支持 DeepSeek、通义千问、OpenAI、Gemini、本地 Ollama）生成今日/本周简报、单封邮件一句话摘要与活动时间提取。
-- **面向 Agent 演进**：采用 Python (FastAPI + SQLite) + React (Vite + Tailwind) 分层架构，后续可平滑升级为具备 Tool-Calling、Memory、Human-in-the-Loop 与 MCP 能力的个人 Email Agent。
+- **多邮箱只读聚合 + 2 秒极速增量**：支持标准 IMAP（QQ 邮箱、腾讯企业邮/南科大/企微邮箱、163、Coremail 及自定义 IMAP），内置分步授权码引导，`EXAMINE` 协议级只读绝不改动原邮箱，`UIDNEXT` 探测实现无新邮件 2 秒同步。
+- **两段式省 Token 分流 + 行动意图四分法**：本地 VIP / 屏蔽名单 / 验证码 / 非高校退订头 0 Token 规则前置（含 `.edu.cn` 防漏判守卫）+ OpenAI 兼容模型（DeepSeek / 通义千问 / OpenAI / 本地 Ollama）生成「待办与截止 / 活动与机会 / 值得了解 / 已过滤噪音」四分法、动态过期提醒与高校活动相关度排序。
+- **极简可溯源早报 + 同主题往返折叠**：顶部单栏去重 Top 5 早报点击直达原文；同主题往返邮件自动合并，抽屉内可展开历史往返；支持 `/` 秒搜、切回标签页静默刷新、待办桌面提醒与配置一键 JSON 备份。
+- **面向 Agent 演进**：Python (FastAPI + SQLite WAL + 版本化迁移 + 异步 SSE) + React (TanStack Query + Radix/shadcn) 分层架构，下一步 v2.0 可平滑升级为 Gmail + Tool-Calling / RAG 个人 Email Agent。
 
 ## 项目文档
 

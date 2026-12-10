@@ -41,6 +41,16 @@ export interface TriageStats {
   estimated_saved_rmb: number;
 }
 
+export interface ThreadHistoryItem {
+  id: number;
+  subject: string;
+  sender_name: string;
+  sender_email: string;
+  received_at: string;
+  snippet: string;
+  body_text: string;
+}
+
 export interface EmailItem {
   id: number;
   account_id: number;
@@ -54,6 +64,9 @@ export interface EmailItem {
   is_handled: boolean;
   is_starred: boolean;
   has_attachments?: boolean;
+  thread_key?: string;
+  thread_count?: number;
+  thread_history?: ThreadHistoryItem[];
   analysis_status: "pending" | "done" | "failed";
   analysis_error: string | null;
   analysis: EmailAnalysis | null;
@@ -81,7 +94,20 @@ export interface ImapPreset {
   imap_host: string;
   imap_port: number;
   use_ssl: boolean;
+  portal_url?: string;
   hint: string;
+  steps?: string[];
+  troubleshoot?: string;
+}
+
+export interface PendingNotificationItem {
+  id: number;
+  subject: string;
+  sender_name: string;
+  received_at: string;
+  account_name: string;
+  summary: string;
+  event_time: string | null;
 }
 
 export interface AppSettings {

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, ExternalLink, Loader2, RotateCcw, Trash2, Upload } from "lucide-react";
 import { api } from "../api/client";
 import {
   queryKeys,
@@ -50,6 +50,7 @@ export function SettingsModal({
   const [ruleValue, setRuleValue] = useState("");
   const [ruleNote, setRuleNote] = useState("");
   const [ruleMsg, setRuleMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Account form
   const [name, setName] = useState("");
@@ -304,7 +305,36 @@ export function SettingsModal({
                   ))}
                 </div>
 
-                {activePresetObj && <p className="text-xs text-zinc-500">{activePresetObj.hint}</p>}
+                {activePresetObj && (
+                  <div className="rounded-lg border border-zinc-200/80 bg-white p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-zinc-800">{activePresetObj.hint}</span>
+                      {activePresetObj.portal_url && (
+                        <a
+                          href={activePresetObj.portal_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                        >
+                          打开网页版获取授权码
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                    {activePresetObj.steps && activePresetObj.steps.length > 0 && (
+                      <ol className="mt-2 list-inside list-decimal space-y-1 text-zinc-600">
+                        {activePresetObj.steps.map((step, idx) => (
+                          <li key={idx}>{step}</li>
+                        ))}
+                      </ol>
+                    )}
+                    {activePresetObj.troubleshoot && (
+                      <p className="mt-2 text-[11px] text-zinc-400">
+                        排查提示：{activePresetObj.troubleshoot}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
@@ -681,6 +711,64 @@ export function SettingsModal({
                     </div>
                   ))
                 )}
+              </div>
+
+              {/* Config & Rules Backup (no plaintext secrets) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
+                <div>
+                  <div className="text-xs font-semibold text-zinc-900">配置与规则备份（不含任何密码或 Key）</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-500">
+                    导出或恢复你的关注偏好、同步策略与 VIP/屏蔽名单，换电脑也能秒恢复。
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="hidden"
+                    onChange={async (ev) => {
+                      const file = ev.target.files?.[0];
+                      ev.target.value = "";
+                      if (!file) return;
+                      try {
+                        const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+                        const res = await api.importConfigBackup(parsed);
+                        qc.invalidateQueries({ queryKey: queryKeys.settings });
+                        qc.invalidateQueries({ queryKey: queryKeys.rules });
+                        setRuleMsg(`配置恢复成功 ✓（已导入 ${res.imported_rules} 条规则）`);
+                      } catch (err) {
+                        setRuleMsg(`导入失败：${(err as Error).message}`);
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      const data = await api.exportConfigBackup();
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `emailbuddy-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setRuleMsg("已导出配置备份 JSON ✓");
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    导出备份
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    导入恢复
+                  </Button>
+                </div>
               </div>
             </div>
           </TabsContent>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime, timezone
 from typing import Callable
@@ -11,6 +12,18 @@ from app.config import (
     DEFAULT_AI_MODEL,
     DEFAULT_USER_PREFERENCE,
 )
+
+THREAD_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:re|fw|fwd|回复|转发|答复)\s*[:：]\s*)+",
+    re.IGNORECASE,
+)
+
+
+def normalize_thread_subject(subject: str) -> str:
+    """Strip recursive Re:/Fwd:/回复:/转发: prefixes to group multi-turn email threads."""
+    cleaned = THREAD_PREFIX_RE.sub("", (subject or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
+    return cleaned[:160]
 
 
 def _utc_now_iso() -> str:
@@ -217,12 +230,28 @@ def _m005_add_rules_and_hybrid_triage_cols(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m006_add_threading_and_notifications(conn: sqlite3.Connection) -> None:
+    if not _column_exists(conn, "emails", "thread_key"):
+        conn.execute("ALTER TABLE emails ADD COLUMN thread_key TEXT NOT NULL DEFAULT ''")
+    if not _column_exists(conn, "emails", "notified_at"):
+        conn.execute("ALTER TABLE emails ADD COLUMN notified_at TEXT")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_emails_thread_key ON emails(account_id, thread_key)")
+
+    # Backfill thread_key for all existing emails cleanly
+    rows = conn.execute("SELECT id, subject FROM emails WHERE thread_key = ''").fetchall()
+    for r in rows:
+        tkey = normalize_thread_subject(r["subject"])
+        conn.execute("UPDATE emails SET thread_key = ? WHERE id = ?", (tkey, r["id"]))
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
     (3, "add_rfc_metadata_and_sync_jobs", _m003_add_rfc_metadata_and_sync_jobs),
     (4, "add_briefings_feedback_and_sync_prefs", _m004_add_briefings_feedback_and_sync_prefs),
     (5, "add_rules_and_hybrid_triage_cols", _m005_add_rules_and_hybrid_triage_cols),
+    (6, "add_threading_and_notifications", _m006_add_threading_and_notifications),
 ]
 
 

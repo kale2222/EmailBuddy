@@ -12,8 +12,8 @@ export const queryKeys = {
   triageStats: ["triageStats"] as const,
   briefing: (scope: BriefingScope, accountId: number | null) =>
     ["briefing", scope, accountId ?? "all"] as const,
-  emails: (accountId: number | null, days: TimeWindow, hideHandled: boolean) =>
-    ["emails", accountId ?? "all", days ?? "all", hideHandled] as const,
+  emails: (accountId: number | null, days: TimeWindow, q: string, hideHandled: boolean) =>
+    ["emails", accountId ?? "all", days ?? "all", q.trim(), hideHandled] as const,
   emailDetail: (emailId: number | null) => ["emailDetail", emailId] as const,
 };
 
@@ -112,11 +112,23 @@ export function useGenerateBriefing() {
   });
 }
 
-export function useEmails(accountId: number | null, days: TimeWindow, hideHandled: boolean) {
+export function useEmails(
+  accountId: number | null,
+  days: TimeWindow,
+  q: string,
+  hideHandled: boolean
+) {
   return useQuery({
-    queryKey: queryKeys.emails(accountId, days, hideHandled),
+    queryKey: queryKeys.emails(accountId, days, q, hideHandled),
     queryFn: async () =>
-      (await api.listEmails({ account_id: accountId, days, hide_handled: hideHandled })).emails,
+      (
+        await api.listEmails({
+          account_id: accountId,
+          days: q.trim() ? null : days,
+          q,
+          hide_handled: hideHandled,
+        })
+      ).emails,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });

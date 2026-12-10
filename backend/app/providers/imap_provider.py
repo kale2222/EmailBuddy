@@ -17,15 +17,29 @@ IMAP_PRESETS = [
         "imap_host": "imap.qq.com",
         "imap_port": 993,
         "use_ssl": True,
-        "hint": "请在 QQ 邮箱网页版「设置 -> 账户 -> POP3/IMAP」开启 IMAP 并生成 16 位授权码",
+        "portal_url": "https://mail.qq.com",
+        "hint": "请在 QQ 邮箱网页版开启 IMAP 并生成 16 位授权码（不要填 QQ 登录密码）",
+        "steps": [
+            "登录 QQ 邮箱网页版 → 点击顶部「设置」→「账号与安全 / 账户」",
+            "找到「POP3/IMAP/SMTP/Exchange」→ 开启「IMAP/SMTP服务」",
+            "按提示发送短信验证后，复制生成的 16 位授权码填到下方密码栏",
+        ],
+        "troubleshoot": "若提示认证失败，请确认填写的是 16 位字母授权码且未开启「仅收取最近30天」以外的限制。",
     },
     {
         "id": "tencent_exmail",
-        "label": "腾讯企业邮 / 高校邮（如南科大）",
+        "label": "腾讯企业邮 / 高校邮（南科大 / 企微邮箱）",
         "imap_host": "imap.exmail.qq.com",
         "imap_port": 993,
         "use_ssl": True,
-        "hint": "若开启微信绑定或安全登录，请使用客户端专用密码作为授权码",
+        "portal_url": "https://exmail.qq.com",
+        "hint": "南科大等采用腾讯企业邮/企业微信邮箱的高校，请使用「客户端专用密码」",
+        "steps": [
+            "登录学校网页版邮箱（或微信/企业微信进入邮箱）→ 点击「设置」→「邮箱绑定 / 安全登录」",
+            "开启「客户端专用密码」或「安全登录」，点击「生成新密码」",
+            "将生成的一次性客户端专用密码填到下方授权码栏（不是统一身份认证密码）",
+        ],
+        "troubleshoot": "若连接被拒，请确认学校管理员未禁用 IMAP，或尝试在校园网环境下测试。",
     },
     {
         "id": "netease_163",
@@ -33,7 +47,14 @@ IMAP_PRESETS = [
         "imap_host": "imap.163.com",
         "imap_port": 993,
         "use_ssl": True,
-        "hint": "请在网易邮箱设置中开启 IMAP/SMTP 服务并获取客户端授权密码",
+        "portal_url": "https://mail.163.com",
+        "hint": "请在 163 邮箱网页版开启 IMAP/SMTP 服务并新增客户端授权密码",
+        "steps": [
+            "登录 163 邮箱网页版 → 顶部「设置」→「POP3/SMTP/IMAP」",
+            "开启「IMAP/SMTP服务」，点击「新增授权密码」并完成手机验证",
+            "复制生成的授权密码填到下方密码栏",
+        ],
+        "troubleshoot": "163 邮箱如提示 Unsafe Login，请确认已使用新生成的授权密码而非网页密码。",
     },
     {
         "id": "netease_exmail",
@@ -41,7 +62,14 @@ IMAP_PRESETS = [
         "imap_host": "imaphz.qiye.163.com",
         "imap_port": 993,
         "use_ssl": True,
+        "portal_url": "https://qiye.163.com",
         "hint": "请使用企业邮账号及客户端专用密码登录",
+        "steps": [
+            "登录网易企业邮网页版 →「设置」→「客户端设置」",
+            "开启 IMAP 服务并生成客户端专用密码",
+            "填入下方授权码栏并点击「测试连接」",
+        ],
+        "troubleshoot": "如华东/华北节点不同，请以网页版「客户端设置」页面显示的 IMAP 服务器地址为准。",
     },
     {
         "id": "custom",
@@ -49,7 +77,14 @@ IMAP_PRESETS = [
         "imap_host": "",
         "imap_port": 993,
         "use_ssl": True,
+        "portal_url": "",
         "hint": "填写学校邮箱提供的 IMAP 服务器地址（常见端口 993 SSL）",
+        "steps": [
+            "登录学校邮箱网页版 → 进入「设置」→「客户端设置 / 常规设置」查看 IMAP 地址",
+            "若学校使用 Coremail，通常为 mail.学校域名（端口 993，启用 SSL）",
+            "开启「客户端授权码 / 独立密码」后填入下方并测试连接",
+        ],
+        "troubleshoot": "若连接超时，请确认是否需要先连校园 VPN，或检查 IMAP 端口是否为 993。",
     },
 ]
 

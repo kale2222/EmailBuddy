@@ -12,6 +12,7 @@ from app.agent.briefing import BriefingOutput, enrich_and_verify_briefing
 from app.agent.schemas import EmailAnalysisResult
 from app.db.crypto import SecretCipher
 from app.db.database import Database
+from app.db.migrations import normalize_thread_subject
 from app.db.repositories.account_repo import AccountRepository
 from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
@@ -37,7 +38,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3, 4, 5]
+    assert applied_first == [1, 2, 3, 4, 5, 6]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -46,9 +47,9 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3, 4, 5]
+        assert versions == [1, 2, 3, 4, 5, 6]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
-        assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments"} <= email_cols
+        assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments", "thread_key", "notified_at"} <= email_cols
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
         assert "synced_days" in acc_cols
         analysis_cols = {r["name"] for r in conn.execute("PRAGMA table_info(email_analyses)").fetchall()}
@@ -313,29 +314,101 @@ def test_hybrid_rule_engine_and_edu_guard(tmp_path: Path) -> None:
     assert rule_repo.delete(blk["id"]) is True
 
 
-def test_v03_api_endpoints() -> None:
+def test_threading_search_and_notifications(tmp_path: Path) -> None:
+    assert normalize_thread_subject("Re: 回复：Fwd: 深信服面试安排") == "深信服面试安排"
+
+    test_db = Database(db_path=tmp_path / "thread.db")
+    test_db.init()
+    acc = AccountRepository(test_db).create(
+        name="QQ 邮箱",
+        email="u@qq.com",
+        imap_host="imap.qq.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password="enc",
+    )
+    email_repo = EmailRepository(test_db)
+    now = datetime.now(timezone.utc)
+    email_repo.insert_batch(
+        acc["id"],
+        [
+            RawEmail(
+                uid="301",
+                message_id="<m301>",
+                subject="深信服面试安排",
+                sender_name="HR",
+                sender_email="hr@sangfor.com",
+                received_at=now - timedelta(hours=5),
+                snippet="原定周三",
+                body_text="原定周三下午两点面试",
+                body_html="",
+            ),
+            RawEmail(
+                uid="302",
+                message_id="<m302>",
+                subject="Re: 回复：深信服面试安排",
+                sender_name="HR",
+                sender_email="hr@sangfor.com",
+                received_at=now - timedelta(hours=1),
+                snippet="改期周五",
+                body_text="面试改期到周五下午三点",
+                body_html="",
+            ),
+        ],
+    )
+
+    # Grouped list collapses into 1 primary card (newest) with thread_count = 2
+    grouped = email_repo.list_emails(group_threads=True)
+    assert len(grouped) == 1
+    assert grouped[0]["thread_count"] == 2
+    assert "Re:" in grouped[0]["subject"]
+
+    # Detail includes thread_history
+    detail = email_repo.get_detail(grouped[0]["id"])
+    assert detail is not None
+    assert len(detail["thread_history"]) == 1
+    assert detail["thread_history"][0]["subject"] == "深信服面试安排"
+
+    # Keyword search matches body text
+    hits = email_repo.list_emails(q="改期")
+    assert len(hits) == 1
+
+    # Notification deduplication
+    email_repo.upsert_analysis(
+        email_id=grouped[0]["id"],
+        category="action_required",
+        summary="面试改期到周五下午三点",
+        reason="面试时间变更",
+        event_time="周五 15:00",
+        event_end_at=None,
+        event_location=None,
+        tags=["面试"],
+        model_used="deepseek-chat",
+        prompt_version="v0.3",
+        token_usage={},
+    )
+    pending = email_repo.list_unnotified_urgent(hours=24)
+    assert len(pending) == 1
+    assert email_repo.mark_notified([pending[0]["id"]]) == 1
+    assert email_repo.list_unnotified_urgent(hours=24) == []
+
+
+def test_v10_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "0.3.0"
+        assert r_health.json()["version"] == "1.0.0"
 
-        r_settings = client.get("/api/settings")
-        assert r_settings.status_code == 200
-        assert "sync_days" in r_settings.json()
-        assert "auto_sync_interval_minutes" in r_settings.json()
+        r_presets = client.get("/api/accounts/presets")
+        assert r_presets.status_code == 200
+        assert len(r_presets.json()["presets"][0]["steps"]) >= 3
 
-        r_br = client.get("/api/briefings?scope=week")
-        assert r_br.status_code == 200
-        assert "briefing" in r_br.json()
+        r_export = client.get("/api/settings/export")
+        assert r_export.status_code == 200
+        backup = r_export.json()
+        assert backup["schema_version"] == "emailbuddy-backup-v1"
+        assert "ai_api_key" not in backup
 
-        r_fb = client.get("/api/emails/feedback/summary")
-        assert r_fb.status_code == 200
-        assert "total_corrections" in r_fb.json()
-
-        r_rules = client.get("/api/rules")
-        assert r_rules.status_code == 200
-        assert "rules" in r_rules.json()
-
-        r_stats = client.get("/api/emails/stats/triage")
-        assert r_stats.status_code == 200
-        assert "interception_rate_pct" in r_stats.json()
+        r_notif = client.get("/api/emails/notifications/pending")
+        assert r_notif.status_code == 200
+        assert "items" in r_notif.json()

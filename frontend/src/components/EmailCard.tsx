@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, Check, Clock, MapPin, Paperclip, Star } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, Clock, MapPin, MessagesSquare, Paperclip, Star } from "lucide-react";
 import type { EmailCategory, EmailItem } from "../types";
 import { getTimeStatus } from "../utils/timeStatus";
 
@@ -74,6 +74,12 @@ export function EmailCard({
             <span className="tabular-nums text-zinc-400">{formatTime(email.received_at)}</span>
             {email.has_attachments && (
               <Paperclip className="h-3 w-3 text-zinc-400" aria-label="含附件" />
+            )}
+            {(email.thread_count ?? 1) > 1 && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-600">
+                <MessagesSquare className="h-2.5 w-2.5" />
+                {email.thread_count} 封往返
+              </span>
             )}
           </div>
 

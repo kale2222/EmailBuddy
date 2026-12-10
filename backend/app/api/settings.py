@@ -7,10 +7,28 @@ from pydantic import BaseModel, Field
 
 from app.agent.analyzer import EmailAnalyzer
 from app.db.crypto import get_cipher
+from app.db.database import utc_now_iso
+from app.db.repositories.rule_repo import RuleRepository, RuleType
 from app.db.repositories.settings_repo import SettingsRepository
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 settings_repo = SettingsRepository()
+rule_repo = RuleRepository()
+
+
+class BackupRuleItem(BaseModel):
+    rule_type: RuleType
+    match_value: str
+    note: str = ""
+
+
+class ConfigBackupPayload(BaseModel):
+    ai_base_url: str | None = None
+    ai_model: str | None = None
+    user_preference_prompt: str | None = None
+    sync_days: int | None = Field(default=None, ge=1, le=60)
+    auto_sync_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
+    rules: list[BackupRuleItem] = Field(default_factory=list)
 
 
 class SettingsUpdate(BaseModel):
@@ -75,3 +93,46 @@ def test_ai_connection(payload: AITestRequest) -> dict:
     )
     ok, message = analyzer.test_connection()
     return {"ok": ok, "message": message}
+
+
+@router.get("/export")
+def export_config_backup() -> dict:
+    """Export non-sensitive user configuration (preferences, sync settings, VIP/block rules)."""
+    s = settings_repo.get_all()
+    rules = rule_repo.list_all()
+    return {
+        "schema_version": "emailbuddy-backup-v1",
+        "exported_at": utc_now_iso(),
+        "ai_base_url": s.get("ai_base_url", ""),
+        "ai_model": s.get("ai_model", ""),
+        "user_preference_prompt": s.get("user_preference_prompt", ""),
+        "sync_days": int(s.get("sync_days", "7") or "7"),
+        "auto_sync_interval_minutes": int(s.get("auto_sync_interval_minutes", "15") or "15"),
+        "rules": [
+            {"rule_type": r["rule_type"], "match_value": r["match_value"], "note": r["note"]}
+            for r in rules
+        ],
+    }
+
+
+@router.post("/import")
+def import_config_backup(payload: ConfigBackupPayload) -> dict:
+    """Restore non-sensitive configuration and VIP/block rules from a backup JSON."""
+    if payload.ai_base_url is not None:
+        settings_repo.set_value("ai_base_url", payload.ai_base_url.strip())
+    if payload.ai_model is not None:
+        settings_repo.set_value("ai_model", payload.ai_model.strip())
+    if payload.user_preference_prompt is not None:
+        settings_repo.set_value("user_preference_prompt", payload.user_preference_prompt.strip())
+    if payload.sync_days is not None:
+        settings_repo.set_value("sync_days", str(payload.sync_days))
+    if payload.auto_sync_interval_minutes is not None:
+        settings_repo.set_value("auto_sync_interval_minutes", str(payload.auto_sync_interval_minutes))
+
+    imported_rules = 0
+    for r in payload.rules:
+        if r.match_value.strip():
+            rule_repo.upsert(rule_type=r.rule_type, match_value=r.match_value, note=r.note)
+            imported_rules += 1
+
+    return {"ok": True, "imported_rules": imported_rules, "settings": get_settings()}

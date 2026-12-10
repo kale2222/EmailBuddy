@@ -7,6 +7,7 @@ import type {
   EmailItem,
   FeedbackSummary,
   ImapPreset,
+  PendingNotificationItem,
   RuleItem,
   RuleType,
   SyncJob,
@@ -65,17 +66,34 @@ export const api = {
   listEmails: (params?: {
     account_id?: number | null;
     days?: number | null;
+    q?: string;
+    group_threads?: boolean;
     hide_handled?: boolean;
     only_starred?: boolean;
   }) => {
     const q = new URLSearchParams();
     if (params?.account_id) q.set("account_id", String(params.account_id));
     if (params?.days) q.set("days", String(params.days));
+    if (params?.q && params.q.trim()) q.set("q", params.q.trim());
+    if (params?.group_threads === false) q.set("group_threads", "false");
     if (params?.hide_handled) q.set("hide_handled", "true");
     if (params?.only_starred) q.set("only_starred", "true");
     const qs = q.toString();
     return request<{ emails: EmailItem[] }>(`/api/emails${qs ? `?${qs}` : ""}`);
   },
+  getPendingNotifications: () =>
+    request<{ items: PendingNotificationItem[] }>("/api/emails/notifications/pending"),
+  ackNotifications: (emailIds: number[]) =>
+    request<{ ok: boolean; marked: number }>("/api/emails/notifications/ack", {
+      method: "POST",
+      body: JSON.stringify({ email_ids: emailIds }),
+    }),
+  exportConfigBackup: () => request<Record<string, unknown>>("/api/settings/export"),
+  importConfigBackup: (payload: Record<string, unknown>) =>
+    request<{ ok: boolean; imported_rules: number; settings: AppSettings }>("/api/settings/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getEmail: (id: number) => request<{ email: EmailItem }>(`/api/emails/${id}`),
   updateEmailState: (id: number, payload: { is_handled?: boolean; is_starred?: boolean }) =>
     request<{ ok: boolean; is_handled: boolean; is_starred: boolean }>(`/api/emails/${id}/state`, {

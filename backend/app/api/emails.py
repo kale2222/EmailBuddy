@@ -34,10 +34,16 @@ class SyncRequest(BaseModel):
     retry_failed: bool = False
 
 
+class NotificationAckRequest(BaseModel):
+    email_ids: list[int] = Field(default_factory=list)
+
+
 @router.get("")
 def list_emails(
     account_id: int | None = Query(default=None),
     days: int | None = Query(default=None, ge=1, le=365),
+    q: str | None = Query(default=None),
+    group_threads: bool = Query(default=True),
     hide_handled: bool = Query(default=False),
     only_starred: bool = Query(default=False),
     limit: int = Query(default=250, ge=1, le=500),
@@ -46,11 +52,24 @@ def list_emails(
         "emails": email_repo.list_emails(
             account_id=account_id,
             days=days,
+            q=q,
+            group_threads=group_threads,
             hide_handled=hide_handled,
             only_starred=only_starred,
             limit=limit,
         )
     }
+
+
+@router.get("/notifications/pending")
+def get_pending_notifications() -> dict:
+    return {"items": email_repo.list_unnotified_urgent(hours=24)}
+
+
+@router.post("/notifications/ack")
+def ack_notifications(payload: NotificationAckRequest) -> dict:
+    marked = email_repo.mark_notified(payload.email_ids)
+    return {"ok": True, "marked": marked}
 
 
 @router.get("/feedback/summary")
