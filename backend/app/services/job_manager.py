@@ -6,11 +6,13 @@ import json
 import queue
 import threading
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Iterator
 
-from app.config import DEFAULT_SYNC_DAYS
 from app.db.database import Database, db, utc_now_iso
+from app.db.repositories.account_repo import AccountRepository
 from app.db.repositories.job_repo import SyncJobRepository
+from app.db.repositories.settings_repo import SettingsRepository
 from app.services.sync_service import analyze_pending_emails, run_sync_and_analyze
 
 
@@ -49,7 +51,7 @@ class SyncJobManager:
         self,
         *,
         account_id: int | None = None,
-        days: int = DEFAULT_SYNC_DAYS,
+        days: int | None = None,
         retry_failed: bool = False,
     ) -> tuple[dict[str, Any], bool]:
         """Start a background sync+analyze job, or return the currently running job."""
@@ -100,7 +102,9 @@ class SyncJobManager:
         threading.Thread(target=_worker, name=f"sync-job-{job_id}", daemon=True).start()
         return job, True
 
-    def start_reanalyze_job(self, *, force_all: bool = False) -> tuple[dict[str, Any], bool]:
+    def start_reanalyze_job(
+        self, *, force_all: bool = False, days: int | None = None
+    ) -> tuple[dict[str, Any], bool]:
         with self._lock:
             if self._active_job_id:
                 existing = self.repo.get(self._active_job_id)
@@ -117,6 +121,7 @@ class SyncJobManager:
                     database=self.db,
                     include_failed=True,
                     force_all=force_all,
+                    days=days,
                     on_progress=lambda data: self._update_and_broadcast(job_id, **data),
                 )
                 self._update_and_broadcast(
@@ -192,4 +197,58 @@ class SyncJobManager:
                     del self._subscribers[job_id]
 
 
+class PeriodicSyncScheduler:
+    """Lightweight daemon thread that periodically triggers incremental sync while the server runs."""
+
+    def __init__(self, manager: SyncJobManager, database: Database = db) -> None:
+        self.manager = manager
+        self.db = database
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="periodic-sync", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def _loop(self) -> None:
+        while not self._stop_event.wait(60.0):
+            try:
+                settings = SettingsRepository(self.db).get_all()
+                interval_min = int(settings.get("auto_sync_interval_minutes", "15") or "0")
+                if interval_min <= 0:
+                    continue
+                accounts = AccountRepository(self.db).list_enabled()
+                if not accounts:
+                    continue
+
+                now = datetime.now(timezone.utc)
+                due = False
+                for acc in accounts:
+                    last_sync = acc.get("last_sync_at")
+                    if not last_sync:
+                        due = True
+                        break
+                    try:
+                        dt = datetime.fromisoformat(last_sync.replace("Z", "+00:00"))
+                        if (now - dt).total_seconds() >= interval_min * 60:
+                            due = True
+                            break
+                    except ValueError:
+                        due = True
+                        break
+
+                if due:
+                    self.manager.start_sync_job()
+            except Exception:
+                # Never crash background scheduler on transient DB/network errors
+                pass
+
+
 job_manager = SyncJobManager()
+periodic_scheduler = PeriodicSyncScheduler(job_manager)

@@ -147,10 +147,55 @@ def _m003_add_rfc_metadata_and_sync_jobs(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m004_add_briefings_feedback_and_sync_prefs(conn: sqlite3.Connection) -> None:
+    if not _column_exists(conn, "accounts", "synced_days"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN synced_days INTEGER NOT NULL DEFAULT 7")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS briefings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL,
+            account_scope TEXT NOT NULL DEFAULT 'all',
+            headline TEXT NOT NULL DEFAULT '',
+            highlights_json TEXT NOT NULL DEFAULT '[]',
+            upcoming_events_json TEXT NOT NULL DEFAULT '[]',
+            upcoming_deadlines_json TEXT NOT NULL DEFAULT '[]',
+            source_email_count INTEGER NOT NULL DEFAULT 0,
+            model_used TEXT NOT NULL DEFAULT '',
+            generated_at TEXT NOT NULL,
+            UNIQUE(scope, account_scope)
+        );
+
+        CREATE TABLE IF NOT EXISTS feedback_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_id INTEGER NOT NULL,
+            original_category TEXT,
+            corrected_category TEXT NOT NULL,
+            model_used TEXT NOT NULL DEFAULT '',
+            prompt_version TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_feedback_logs_created_at ON feedback_logs(created_at DESC);
+        """
+    )
+
+    now = _utc_now_iso()
+    for k, v in [("sync_days", "7"), ("auto_sync_interval_minutes", "15")]:
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+            (k, v, now),
+        )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
     (3, "add_rfc_metadata_and_sync_jobs", _m003_add_rfc_metadata_and_sync_jobs),
+    (4, "add_briefings_feedback_and_sync_prefs", _m004_add_briefings_feedback_and_sync_prefs),
 ]
 
 

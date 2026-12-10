@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MailPlus, RotateCcw, Sparkles } from "lucide-react";
+import { BriefingCard } from "./components/BriefingCard";
 import { EmailCard } from "./components/EmailCard";
 import { EmailDrawer } from "./components/EmailDrawer";
 import { SettingsModal } from "./components/SettingsModal";
@@ -7,13 +8,14 @@ import { Sidebar, type ViewFilter } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
 import {
   useAccounts,
+  useCorrectCategory,
   useEmailDetail,
   useEmails,
   useSettings,
   useSyncJobController,
   useUpdateEmailState,
 } from "./hooks/useEmailBuddy";
-import type { EmailCategory, EmailItem } from "./types";
+import type { EmailCategory, EmailItem, TimeWindow } from "./types";
 import { getTimeStatus, sortEmailsByTimeliness } from "./utils/timeStatus";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string; dot: string }> = [
@@ -22,9 +24,23 @@ const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string;
   { key: "fyi", title: "值得了解", subtitle: "课程资料、常规通知与账单提醒", dot: "bg-sky-500" },
 ];
 
+const TIME_WINDOWS: Array<{ value: TimeWindow; label: string }> = [
+  { value: 1, label: "今天" },
+  { value: 7, label: "近 7 天" },
+  { value: null, label: "全部" },
+];
+
+const CATEGORY_ZH: Record<EmailCategory, string> = {
+  action_required: "待办与截止",
+  event_opportunity: "活动与机会",
+  fyi: "值得了解",
+  noise: "已过滤噪音",
+};
+
 export default function App() {
   const [activeView, setActiveView] = useState<ViewFilter>("all");
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>(7);
   const [hideHandled, setHideHandled] = useState(false);
   const [noiseExpanded, setNoiseExpanded] = useState(false);
   const [expiredEventsExpanded, setExpiredEventsExpanded] = useState(false);
@@ -39,12 +55,35 @@ export default function App() {
     data: emails = [],
     isLoading: emailsLoading,
     error: emailsError,
-  } = useEmails(selectedAccountId, hideHandled);
+  } = useEmails(selectedAccountId, timeWindow, hideHandled);
   const { data: drawerDetail, isLoading: drawerLoading } = useEmailDetail(selectedEmailId);
 
   const updateState = useUpdateEmailState();
+  const correctCategory = useCorrectCategory();
   const { activeJob, isRunning, banner, setBanner, startSync, startReanalyze } =
     useSyncJobController();
+
+  // Auto incremental sync on dashboard open when stale > auto_sync_interval_minutes
+  const autoCheckedRef = useRef(false);
+  useEffect(() => {
+    if (autoCheckedRef.current || accounts.length === 0 || !settings || isRunning) return;
+    autoCheckedRef.current = true;
+
+    const intervalMin = settings.auto_sync_interval_minutes ?? 15;
+    if (intervalMin <= 0) return;
+
+    const nowMs = Date.now();
+    const stale = accounts.some((acc) => {
+      if (!acc.enabled) return false;
+      if (!acc.last_sync_at) return true;
+      const lastMs = Date.parse(acc.last_sync_at);
+      return Number.isNaN(lastMs) || nowMs - lastMs >= intervalMin * 60_000;
+    });
+
+    if (stale) {
+      startSync({ days: settings.sync_days || 7 });
+    }
+  }, [accounts, settings, isRunning, startSync]);
 
   const drawerEmail = useMemo(() => {
     if (selectedEmailId === null) return null;
@@ -96,6 +135,19 @@ export default function App() {
     updateState.mutate({ id: item.id, is_starred: !item.is_starred });
   }
 
+  function handleCorrectCategory(item: EmailItem, category: EmailCategory) {
+    correctCategory.mutate(
+      { id: item.id, category },
+      {
+        onSuccess: (res) => {
+          setBanner(
+            `已纠偏至「${CATEGORY_ZH[category]}」${res.feedback_id ? "，并自动记入 Badcase 评测日志" : ""}`
+          );
+        },
+      }
+    );
+  }
+
   const initialLoading = accountsLoading || (emailsLoading && emails.length === 0);
   const topNotice = banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
 
@@ -110,13 +162,18 @@ export default function App() {
         syncing={isRunning}
         onSelectView={setActiveView}
         onSelectAccount={setSelectedAccountId}
-        onSync={() => startSync({ account_id: selectedAccountId, days: 7 })}
+        onSync={() =>
+          startSync({
+            account_id: selectedAccountId,
+            days: settings?.sync_days || 7,
+          })
+        }
         onOpenSettings={openSettings}
       />
 
       <main className="flex flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex items-center justify-between border-b border-zinc-200/80 px-7 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3.5">
           <div className="flex items-center gap-3">
             <h1 className="text-base font-semibold text-zinc-900">{viewTitle}</h1>
             <span className="text-xs text-zinc-400">
@@ -124,6 +181,24 @@ export default function App() {
                 ? accounts.find((a) => a.id === selectedAccountId)?.name
                 : `共 ${accounts.length} 个邮箱`}
             </span>
+
+            {/* Time Window Switcher */}
+            <div className="ml-2 flex rounded-lg border border-zinc-200/80 bg-zinc-50 p-0.5 text-xs">
+              {TIME_WINDOWS.map((tw) => {
+                const active = timeWindow === tw.value;
+                return (
+                  <button
+                    key={tw.label}
+                    onClick={() => setTimeWindow(tw.value)}
+                    className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition ${
+                      active ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-800"
+                    }`}
+                  >
+                    {tw.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -131,7 +206,7 @@ export default function App() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => startReanalyze(false)}
+                onClick={() => startReanalyze({ forceAll: false })}
                 disabled={isRunning}
                 className="border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
               >
@@ -174,7 +249,7 @@ export default function App() {
                 </div>
                 <h2 className="text-base font-semibold text-zinc-900">欢迎使用 EmailBuddy</h2>
                 <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-                  连接你的高校邮箱（南科大、深理工等）与 QQ 邮箱，以严格只读模式拉取近 7 天邮件，由 AI 自动按行动意图分类。
+                  连接你的高校邮箱（南科大、深理工等）与 QQ 邮箱，以严格只读模式拉取近 7 天邮件，由 AI 自动按行动意图分类并生成可溯源简报。
                 </p>
                 <div className="mt-5 flex justify-center gap-2.5">
                   <Button onClick={() => openSettings("accounts")}>
@@ -186,166 +261,199 @@ export default function App() {
                   </Button>
                 </div>
               </div>
-            ) : emails.length === 0 ? (
-              <div className="mt-14 rounded-2xl border border-dashed border-zinc-200 py-16 text-center">
-                <p className="text-sm text-zinc-500">本地还没有同步邮件</p>
-                <Button
-                  className="mt-3"
-                  onClick={() => startSync({ account_id: selectedAccountId, days: 7 })}
-                  disabled={isRunning}
-                >
-                  立即拉取近 7 天邮件并分析
-                </Button>
-              </div>
-            ) : activeView === "all" ? (
-              <div className="space-y-7">
-                {SECTION_META.map((sec) => {
-                  const rawList = emails.filter((e) => e.analysis?.category === sec.key);
-                  const list = sortEmailsByTimeliness(rawList);
-                  const isEvents = sec.key === "event_opportunity";
-                  const activeList = isEvents
-                    ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
-                    : list;
-                  const expiredEvents = isEvents
-                    ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
-                    : [];
+            ) : (
+              <>
+                {activeView === "all" && (
+                  <BriefingCard
+                    accountId={selectedAccountId}
+                    onOpenEmailId={(id) => setSelectedEmailId(id)}
+                  />
+                )}
 
-                  return (
-                    <section key={sec.key}>
-                      <div className="mb-2.5 flex items-baseline justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className={`h-2 w-2 rounded-full ${sec.dot}`} />
-                          <h2 className="text-sm font-semibold text-zinc-900">{sec.title}</h2>
-                          <span className="text-xs tabular-nums text-zinc-400">{activeList.length}</span>
-                        </div>
-                        <span className="text-xs text-zinc-400">{sec.subtitle}</span>
-                      </div>
-                      {activeList.length > 0 ? (
-                        <div className="space-y-2">
-                          {activeList.map((e) => (
-                            <EmailCard
-                              key={e.id}
-                              email={e}
-                              onOpen={(item) => setSelectedEmailId(item.id)}
-                              onToggleHandled={handleToggleHandled}
-                              onToggleStarred={handleToggleStarred}
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
-                          暂无进行中的「{sec.title}」邮件
-                        </div>
+                {emails.length === 0 ? (
+                  <div className="mt-6 rounded-2xl border border-dashed border-zinc-200 py-14 text-center">
+                    <p className="text-sm text-zinc-500">
+                      {timeWindow === 1
+                        ? "今天暂无新邮件"
+                        : timeWindow === 7
+                          ? "近 7 天暂无邮件"
+                          : "本地还没有同步邮件"}
+                    </p>
+                    <div className="mt-3 flex justify-center gap-2">
+                      {timeWindow !== null && (
+                        <Button variant="outline" onClick={() => setTimeWindow(null)}>
+                          查看全部历史邮件
+                        </Button>
                       )}
+                      <Button
+                        onClick={() =>
+                          startSync({
+                            account_id: selectedAccountId,
+                            days: settings?.sync_days || 7,
+                          })
+                        }
+                        disabled={isRunning}
+                      >
+                        立即同步并分析
+                      </Button>
+                    </div>
+                  </div>
+                ) : activeView === "all" ? (
+                  <div className="space-y-7">
+                    {SECTION_META.map((sec) => {
+                      const rawList = emails.filter((e) => e.analysis?.category === sec.key);
+                      const list = sortEmailsByTimeliness(rawList);
+                      const isEvents = sec.key === "event_opportunity";
+                      const activeList = isEvents
+                        ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
+                        : list;
+                      const expiredEvents = isEvents
+                        ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+                        : [];
 
-                      {isEvents && expiredEvents.length > 0 && (
-                        <div className="mt-2.5">
-                          <button
-                            onClick={() => setExpiredEventsExpanded((v) => !v)}
-                            className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              {expiredEventsExpanded ? (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5" />
-                              )}
-                              <span>已结束活动（{expiredEvents.length} 封）</span>
-                            </span>
-                            <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
-                          </button>
-                          {expiredEventsExpanded && (
-                            <div className="mt-2 space-y-2">
-                              {expiredEvents.map((e) => (
+                      return (
+                        <section key={sec.key}>
+                          <div className="mb-2.5 flex items-baseline justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className={`h-2 w-2 rounded-full ${sec.dot}`} />
+                              <h2 className="text-sm font-semibold text-zinc-900">{sec.title}</h2>
+                              <span className="text-xs tabular-nums text-zinc-400">{activeList.length}</span>
+                            </div>
+                            <span className="text-xs text-zinc-400">{sec.subtitle}</span>
+                          </div>
+                          {activeList.length > 0 ? (
+                            <div className="space-y-2">
+                              {activeList.map((e) => (
                                 <EmailCard
                                   key={e.id}
                                   email={e}
                                   onOpen={(item) => setSelectedEmailId(item.id)}
                                   onToggleHandled={handleToggleHandled}
                                   onToggleStarred={handleToggleStarred}
+                                  onCorrectCategory={handleCorrectCategory}
                                 />
                               ))}
                             </div>
+                          ) : (
+                            <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
+                              当前时间范围内暂无进行中的「{sec.title}」邮件
+                            </div>
                           )}
+
+                          {isEvents && expiredEvents.length > 0 && (
+                            <div className="mt-2.5">
+                              <button
+                                onClick={() => setExpiredEventsExpanded((v) => !v)}
+                                className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
+                              >
+                                <span className="flex items-center gap-1.5">
+                                  {expiredEventsExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>已结束活动（{expiredEvents.length} 封）</span>
+                                </span>
+                                <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
+                              </button>
+                              {expiredEventsExpanded && (
+                                <div className="mt-2 space-y-2">
+                                  {expiredEvents.map((e) => (
+                                    <EmailCard
+                                      key={e.id}
+                                      email={e}
+                                      onOpen={(item) => setSelectedEmailId(item.id)}
+                                      onToggleHandled={handleToggleHandled}
+                                      onToggleStarred={handleToggleStarred}
+                                      onCorrectCategory={handleCorrectCategory}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+
+                    {unanalyzedEmails.length > 0 && (
+                      <section>
+                        <div className="mb-2.5 flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-amber-400" />
+                          <h2 className="text-sm font-semibold text-zinc-900">待分析 / 分析失败</h2>
+                          <span className="text-xs tabular-nums text-zinc-400">{unanalyzedEmails.length}</span>
+                        </div>
+                        <div className="space-y-2">
+                          {unanalyzedEmails.map((e) => (
+                            <EmailCard
+                              key={e.id}
+                              email={e}
+                              onOpen={(item) => setSelectedEmailId(item.id)}
+                              onToggleHandled={handleToggleHandled}
+                              onToggleStarred={handleToggleStarred}
+                              onCorrectCategory={handleCorrectCategory}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Collapsible Noise Section */}
+                    <section>
+                      <button
+                        onClick={() => setNoiseExpanded((v) => !v)}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-600 transition hover:bg-zinc-100/70"
+                      >
+                        <span className="flex items-center gap-2">
+                          {noiseExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                          <strong className="font-medium text-zinc-800">已过滤噪音（{counts.noise} 封）</strong>
+                          <span className="text-zinc-400">验证码、推广广告与自动订阅，默认折叠，可随时核查并一键纠偏</span>
+                        </span>
+                        <span className="text-zinc-400">{noiseExpanded ? "收起" : "展开"}</span>
+                      </button>
+                      {noiseExpanded && (
+                        <div className="mt-2 space-y-2">
+                          {emails
+                            .filter((e) => e.analysis?.category === "noise")
+                            .map((e) => (
+                              <EmailCard
+                                key={e.id}
+                                email={e}
+                                onOpen={(item) => setSelectedEmailId(item.id)}
+                                onToggleHandled={handleToggleHandled}
+                                onToggleStarred={handleToggleStarred}
+                                onCorrectCategory={handleCorrectCategory}
+                              />
+                            ))}
                         </div>
                       )}
                     </section>
-                  );
-                })}
-
-                {unanalyzedEmails.length > 0 && (
-                  <section>
-                    <div className="mb-2.5 flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-amber-400" />
-                      <h2 className="text-sm font-semibold text-zinc-900">待分析 / 分析失败</h2>
-                      <span className="text-xs tabular-nums text-zinc-400">{unanalyzedEmails.length}</span>
-                    </div>
-                    <div className="space-y-2">
-                      {unanalyzedEmails.map((e) => (
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {visibleFiltered.length > 0 ? (
+                      visibleFiltered.map((e) => (
                         <EmailCard
                           key={e.id}
                           email={e}
                           onOpen={(item) => setSelectedEmailId(item.id)}
                           onToggleHandled={handleToggleHandled}
                           onToggleStarred={handleToggleStarred}
+                          onCorrectCategory={handleCorrectCategory}
                         />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Collapsible Noise Section */}
-                <section>
-                  <button
-                    onClick={() => setNoiseExpanded((v) => !v)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-600 transition hover:bg-zinc-100/70"
-                  >
-                    <span className="flex items-center gap-2">
-                      {noiseExpanded ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
-                      <strong className="font-medium text-zinc-800">已过滤噪音（{counts.noise} 封）</strong>
-                      <span className="text-zinc-400">验证码、推广广告与自动订阅，默认折叠，可随时核查</span>
-                    </span>
-                    <span className="text-zinc-400">{noiseExpanded ? "收起" : "展开"}</span>
-                  </button>
-                  {noiseExpanded && (
-                    <div className="mt-2 space-y-2">
-                      {emails
-                        .filter((e) => e.analysis?.category === "noise")
-                        .map((e) => (
-                          <EmailCard
-                            key={e.id}
-                            email={e}
-                            onOpen={(item) => setSelectedEmailId(item.id)}
-                            onToggleHandled={handleToggleHandled}
-                            onToggleStarred={handleToggleStarred}
-                          />
-                        ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {visibleFiltered.length > 0 ? (
-                  visibleFiltered.map((e) => (
-                    <EmailCard
-                      key={e.id}
-                      email={e}
-                      onOpen={(item) => setSelectedEmailId(item.id)}
-                      onToggleHandled={handleToggleHandled}
-                      onToggleStarred={handleToggleStarred}
-                    />
-                  ))
-                ) : (
-                  <div className="rounded-xl border border-dashed border-zinc-200 py-12 text-center text-xs text-zinc-400">
-                    当前视图下没有邮件
+                      ))
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-zinc-200 py-12 text-center text-xs text-zinc-400">
+                        当前视图下没有邮件
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -357,6 +465,7 @@ export default function App() {
         onClose={() => setSelectedEmailId(null)}
         onToggleHandled={handleToggleHandled}
         onToggleStarred={handleToggleStarred}
+        onCorrectCategory={handleCorrectCategory}
       />
 
       <SettingsModal
@@ -365,6 +474,10 @@ export default function App() {
         accounts={accounts}
         settings={settings}
         onClose={() => setSettingsOpen(false)}
+        onTriggerSyncAccount={(accountId) =>
+          startSync({ account_id: accountId, days: settings?.sync_days || 7 })
+        }
+        onTriggerReanalyzeRecent={() => startReanalyze({ forceAll: true, days: 7 })}
       />
     </div>
   );

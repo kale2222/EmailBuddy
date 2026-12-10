@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckCircle2, Loader2, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
-import { queryKeys, useImapPresets } from "../hooks/useEmailBuddy";
+import { queryKeys, useFeedbackSummary, useImapPresets } from "../hooks/useEmailBuddy";
 import type { Account, AppSettings } from "../types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -15,6 +15,8 @@ interface SettingsModalProps {
   accounts: Account[];
   settings: AppSettings | null;
   onClose: () => void;
+  onTriggerSyncAccount: (accountId: number) => void;
+  onTriggerReanalyzeRecent: () => void;
 }
 
 export function SettingsModal({
@@ -23,9 +25,12 @@ export function SettingsModal({
   accounts,
   settings,
   onClose,
+  onTriggerSyncAccount,
+  onTriggerReanalyzeRecent,
 }: SettingsModalProps) {
   const qc = useQueryClient();
   const { data: presets = [] } = useImapPresets(open);
+  const { data: feedback } = useFeedbackSummary(open);
   const [tab, setTab] = useState<"accounts" | "ai">(initialTab);
   const [selectedPreset, setSelectedPreset] = useState("qq");
 
@@ -39,11 +44,13 @@ export function SettingsModal({
   const [accountMsg, setAccountMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // AI form
+  // AI & Sync form
   const [aiBaseUrl, setAiBaseUrl] = useState("");
   const [aiApiKey, setAiApiKey] = useState("");
   const [aiModel, setAiModel] = useState("");
   const [preference, setPreference] = useState("");
+  const [syncDays, setSyncDays] = useState(7);
+  const [autoSyncMin, setAutoSyncMin] = useState(15);
   const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiSavedFlash, setAiSavedFlash] = useState(false);
 
@@ -56,6 +63,8 @@ export function SettingsModal({
       setAiBaseUrl(settings.ai_base_url);
       setAiModel(settings.ai_model);
       setPreference(settings.user_preference_prompt);
+      setSyncDays(settings.sync_days || 7);
+      setAutoSyncMin(settings.auto_sync_interval_minutes ?? 15);
       setAiApiKey("");
     }
   }, [settings, open]);
@@ -96,7 +105,7 @@ export function SettingsModal({
     setBusy(true);
     setAccountMsg(null);
     try {
-      await api.createAccount({
+      const res = await api.createAccount({
         name: name.trim() || email.split("@")[0],
         email,
         imap_host: imapHost,
@@ -107,8 +116,9 @@ export function SettingsModal({
       setName("");
       setEmail("");
       setPassword("");
-      setAccountMsg({ ok: true, text: "邮箱已保存（授权码已本地加密）" });
+      setAccountMsg({ ok: true, text: "邮箱已保存并自动开始首次同步 ✓" });
       qc.invalidateQueries({ queryKey: queryKeys.accounts });
+      onTriggerSyncAccount(res.account.id);
     } catch (err) {
       setAccountMsg({ ok: false, text: (err as Error).message });
     } finally {
@@ -167,9 +177,11 @@ export function SettingsModal({
         ai_api_key: aiApiKey || undefined,
         ai_model: aiModel,
         user_preference_prompt: preference,
+        sync_days: syncDays,
+        auto_sync_interval_minutes: autoSyncMin,
       });
       setAiApiKey("");
-      setAiMsg({ ok: true, text: "AI 模型与关注偏好已保存 ✓" });
+      setAiMsg({ ok: true, text: "AI 模型、同步策略与关注偏好已保存 ✓" });
       setAiSavedFlash(true);
       setTimeout(() => setAiSavedFlash(false), 2200);
       qc.invalidateQueries({ queryKey: queryKeys.settings });
@@ -185,7 +197,7 @@ export function SettingsModal({
       <DialogContent>
         <div className="border-b border-zinc-200 px-6 py-4">
           <DialogTitle>EmailBuddy 设置</DialogTitle>
-          <DialogDescription className="sr-only">管理 IMAP 邮箱账户与 AI 模型配置</DialogDescription>
+          <DialogDescription className="sr-only">管理 IMAP 邮箱账户、同步策略与 AI 模型配置</DialogDescription>
         </div>
 
         <Tabs
@@ -195,7 +207,7 @@ export function SettingsModal({
         >
           <TabsList>
             <TabsTrigger value="accounts">邮箱账户（IMAP 只读）</TabsTrigger>
-            <TabsTrigger value="ai">AI 模型与关注偏好</TabsTrigger>
+            <TabsTrigger value="ai">AI 模型、同步与偏好</TabsTrigger>
           </TabsList>
 
           <TabsContent value="accounts">
@@ -356,7 +368,7 @@ export function SettingsModal({
                     测试连接
                   </Button>
                   <Button type="submit" disabled={busy}>
-                    保存邮箱
+                    保存并立即同步
                   </Button>
                 </div>
               </form>
@@ -430,10 +442,48 @@ export function SettingsModal({
                 </div>
               </div>
 
+              {/* Sync window & periodic polling */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    同步拉取窗口（调大时自动回溯补拉）
+                  </label>
+                  <select
+                    value={syncDays}
+                    onChange={(e) => setSyncDays(Number(e.target.value))}
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  >
+                    <option value={7}>最近 7 天（推荐）</option>
+                    <option value={14}>最近 14 天</option>
+                    <option value={30}>最近 30 天</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    打开自动增量 / 后台轮询间隔
+                  </label>
+                  <select
+                    value={autoSyncMin}
+                    onChange={(e) => setAutoSyncMin(Number(e.target.value))}
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  >
+                    <option value={0}>关闭自动同步（仅手动）</option>
+                    <option value={15}>每 15 分钟（推荐）</option>
+                    <option value={30}>每 30 分钟</option>
+                    <option value={60}>每 60 分钟</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-600">
-                  我的自然语言关注偏好（直接决定 AI 如何四分类）
-                </label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-600">
+                    我的自然语言关注偏好（直接决定 AI 如何四分类）
+                  </label>
+                  {feedback && feedback.total_corrections > 0 && (
+                    <Badge variant="outline">已沉淀 {feedback.total_corrections} 条纠偏样本</Badge>
+                  )}
+                </div>
                 <textarea
                   rows={4}
                   value={preference}
@@ -443,14 +493,28 @@ export function SettingsModal({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  disabled={busy || !aiBaseUrl || !aiModel}
-                  onClick={handleTestAi}
-                >
-                  {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-                  测试模型连通
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={busy || !aiBaseUrl || !aiModel}
+                    onClick={handleTestAi}
+                  >
+                    {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                    测试模型连通
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={busy || accounts.length === 0}
+                    onClick={() => {
+                      onTriggerReanalyzeRecent();
+                      onClose();
+                    }}
+                    title="使用当前偏好重跑最近 7 天邮件"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    按新偏好重跑近 7 天
+                  </Button>
+                </div>
                 <div className="flex items-center gap-2.5">
                   {aiSavedFlash && (
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">

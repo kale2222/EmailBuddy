@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
@@ -98,19 +99,32 @@ class EmailRepository:
         self,
         *,
         account_id: int | None = None,
+        days: int | None = None,
         hide_handled: bool = False,
         only_starred: bool = False,
-        limit: int = 200,
+        exclude_noise: bool = False,
+        limit: int = 250,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if account_id is not None:
             clauses.append("e.account_id = ?")
             params.append(account_id)
+        if days is not None and days > 0:
+            if days == 1:
+                # Local start of today so "今天" matches the user's calendar day
+                local_today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+                cutoff = local_today.astimezone(timezone.utc).isoformat()
+            else:
+                cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+            clauses.append("e.received_at >= ?")
+            params.append(cutoff)
         if hide_handled:
             clauses.append("e.is_handled = 0")
         if only_starred:
             clauses.append("e.is_starred = 1")
+        if exclude_noise:
+            clauses.append("(ea.category IS NULL OR ea.category != 'noise')")
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
@@ -168,37 +182,97 @@ class EmailRepository:
         return {"ok": True, "is_handled": bool(next_handled), "is_starred": bool(next_starred)}
 
     def list_for_analysis(
-        self, *, include_failed: bool = False, force_all: bool = False, limit: int | None = None
+        self,
+        *,
+        include_failed: bool = False,
+        force_all: bool = False,
+        days: int | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+
+        if not force_all:
+            statuses = ("pending", "failed") if include_failed else ("pending",)
+            placeholders = ",".join("?" for _ in statuses)
+            clauses.append(f"e.analysis_status IN ({placeholders})")
+            params.extend(statuses)
+
+        if days is not None and days > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+            clauses.append("e.received_at >= ?")
+            params.append(cutoff)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"""
+            SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
+                   a.name AS account_name
+            FROM emails e
+            JOIN accounts a ON a.id = e.account_id
+            {where_sql}
+            ORDER BY e.received_at DESC
+        """
+        if limit is not None and limit > 0:
+            sql += " LIMIT ?"
+            params.append(limit)
+
         with self.db.connect() as conn:
-            if force_all:
-                sql = """
-                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
-                           a.name AS account_name
-                    FROM emails e
-                    JOIN accounts a ON a.id = e.account_id
-                    ORDER BY e.received_at DESC
-                """
-                params: tuple[Any, ...] = ()
-            else:
-                statuses = ("pending", "failed") if include_failed else ("pending",)
-                placeholders = ",".join("?" for _ in statuses)
-                sql = f"""
-                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
-                           a.name AS account_name
-                    FROM emails e
-                    JOIN accounts a ON a.id = e.account_id
-                    WHERE e.analysis_status IN ({placeholders})
-                    ORDER BY e.received_at DESC
-                """
-                params = statuses
-
-            if limit is not None and limit > 0:
-                sql += " LIMIT ?"
-                params = (*params, limit)
-
             rows = conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
+
+    def override_category(
+        self, email_id: int, corrected_category: str
+    ) -> dict[str, Any] | None:
+        """Manually override an email's category and return prior analysis metadata for feedback logging."""
+        now = utc_now_iso()
+        with self.db.connect() as conn:
+            email_row = conn.execute(
+                "SELECT id, subject FROM emails WHERE id = ?", (email_id,)
+            ).fetchone()
+            if not email_row:
+                return None
+
+            existing = conn.execute(
+                "SELECT category, model_used, prompt_version FROM email_analyses WHERE email_id = ?",
+                (email_id,),
+            ).fetchone()
+
+            if existing:
+                original_category = existing["category"]
+                model_used = existing["model_used"] or ""
+                prompt_version = existing["prompt_version"] or ""
+                conn.execute(
+                    """
+                    UPDATE email_analyses
+                    SET category = ?, reason = '用户手动纠偏'
+                    WHERE email_id = ?
+                    """,
+                    (corrected_category, email_id),
+                )
+            else:
+                original_category = None
+                model_used = ""
+                prompt_version = ""
+                conn.execute(
+                    """
+                    INSERT INTO email_analyses (
+                        email_id, category, summary, reason, tags_json,
+                        model_used, prompt_version, token_usage_json, created_at
+                    ) VALUES (?, ?, ?, '用户手动分类', '[]', 'manual', 'manual', '{}', ?)
+                    """,
+                    (email_id, corrected_category, email_row["subject"][:100], now),
+                )
+                conn.execute(
+                    "UPDATE emails SET analysis_status = 'done', analysis_error = NULL WHERE id = ?",
+                    (email_id,),
+                )
+
+        return {
+            "original_category": original_category,
+            "corrected_category": corrected_category,
+            "model_used": model_used,
+            "prompt_version": prompt_version,
+        }
 
     def upsert_analysis(
         self,

@@ -1,9 +1,9 @@
-"""AI model configuration and user preference endpoints."""
+"""AI model configuration, sync window settings, and user preference endpoints."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.agent.analyzer import EmailAnalyzer
 from app.db.crypto import get_cipher
@@ -18,6 +18,8 @@ class SettingsUpdate(BaseModel):
     ai_api_key: str | None = None
     ai_model: str | None = None
     user_preference_prompt: str | None = None
+    sync_days: int | None = Field(default=None, ge=1, le=60)
+    auto_sync_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 class AITestRequest(BaseModel):
@@ -35,6 +37,8 @@ def get_settings() -> dict:
         "ai_model": s.get("ai_model", ""),
         "has_api_key": has_key,
         "user_preference_prompt": s.get("user_preference_prompt", ""),
+        "sync_days": int(s.get("sync_days", "7") or "7"),
+        "auto_sync_interval_minutes": int(s.get("auto_sync_interval_minutes", "15") or "15"),
     }
 
 
@@ -48,6 +52,10 @@ def update_settings(payload: SettingsUpdate) -> dict:
         settings_repo.set_value("user_preference_prompt", payload.user_preference_prompt.strip())
     if payload.ai_api_key is not None and payload.ai_api_key.strip() != "":
         settings_repo.set_value("ai_api_key_encrypted", get_cipher().encrypt(payload.ai_api_key.strip()))
+    if payload.sync_days is not None:
+        settings_repo.set_value("sync_days", str(payload.sync_days))
+    if payload.auto_sync_interval_minutes is not None:
+        settings_repo.set_value("auto_sync_interval_minutes", str(payload.auto_sync_interval_minutes))
 
     return get_settings()
 

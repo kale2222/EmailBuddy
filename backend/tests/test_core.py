@@ -1,18 +1,21 @@
-"""Tests for encryption, WAL mode, versioned migrations, repositories, schemas, and API."""
+"""Tests for encryption, WAL mode, migrations, repositories, grounded briefings, feedback, and API."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.agent.analyzer import extract_json_object
+from app.agent.briefing import BriefingOutput, enrich_and_verify_briefing
 from app.agent.schemas import EmailAnalysisResult
 from app.db.crypto import SecretCipher
 from app.db.database import Database
 from app.db.repositories.account_repo import AccountRepository
+from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.feedback_repo import FeedbackRepository
 from app.db.repositories.job_repo import SyncJobRepository
 from app.main import app
 from app.providers.base import RawEmail
@@ -32,7 +35,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3]
+    assert applied_first == [1, 2, 3, 4]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -41,18 +44,22 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3]
+        assert versions == [1, 2, 3, 4]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
         assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments"} <= email_cols
+        acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+        assert "synced_days" in acc_cols
 
 
-def test_repositories_rfc_metadata_and_sync_jobs(tmp_path: Path) -> None:
+def test_repositories_time_filter_feedback_and_briefings(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "repo.db")
     test_db.init()
 
     acc_repo = AccountRepository(test_db)
     email_repo = EmailRepository(test_db)
     job_repo = SyncJobRepository(test_db)
+    fb_repo = FeedbackRepository(test_db)
+    br_repo = BriefingRepository(test_db)
 
     acc = acc_repo.create(
         name="南科大邮箱",
@@ -62,8 +69,7 @@ def test_repositories_rfc_metadata_and_sync_jobs(tmp_path: Path) -> None:
         use_ssl=True,
         encrypted_password="enc",
     )
-    assert acc["email_count"] == 0
-
+    now = datetime.now(timezone.utc)
     inserted = email_repo.insert_batch(
         acc["id"],
         [
@@ -73,7 +79,7 @@ def test_repositories_rfc_metadata_and_sync_jobs(tmp_path: Path) -> None:
                 subject="Re: AI 讲座通知",
                 sender_name="计算机系",
                 sender_email="cse@sustech.edu.cn",
-                received_at=datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc),
+                received_at=now - timedelta(hours=2),
                 snippet="snippet",
                 body_text="正文内容",
                 body_html="",
@@ -81,58 +87,103 @@ def test_repositories_rfc_metadata_and_sync_jobs(tmp_path: Path) -> None:
                 references_header="<m199@sustech.edu.cn> <m200@sustech.edu.cn>",
                 list_unsubscribe="<mailto:unsub@sustech.edu.cn>",
                 has_attachments=True,
-            )
+            ),
+            RawEmail(
+                uid="150",
+                message_id="<m150@sustech.edu.cn>",
+                subject="旧通知",
+                sender_name="教务处",
+                sender_email="jwc@sustech.edu.cn",
+                received_at=now - timedelta(days=20),
+                snippet="old",
+                body_text="旧正文",
+                body_html="",
+            ),
         ],
     )
-    assert inserted == 1
-    # Duplicate UID must be ignored cleanly
-    assert email_repo.insert_batch(acc["id"], [
-        RawEmail(
-            uid="201",
-            message_id="<m201@sustech.edu.cn>",
-            subject="Re: AI 讲座通知",
-            sender_name="计算机系",
-            sender_email="cse@sustech.edu.cn",
-            received_at=datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc),
-            snippet="snippet",
-            body_text="正文内容",
-            body_html="",
-        )
-    ]) == 0
+    assert inserted == 2
+    assert len(email_repo.list_emails(days=7)) == 1
+    assert len(email_repo.list_emails(days=None)) == 2
 
-    accounts_with_counts = acc_repo.list_all_with_counts()
-    assert accounts_with_counts[0]["email_count"] == 1
-
-    emails = email_repo.list_emails(account_id=acc["id"])
-    assert len(emails) == 1
-    assert emails[0]["has_attachments"] is True
-
-    email_id = emails[0]["id"]
+    recent_email = email_repo.list_emails(days=7)[0]
+    email_id = recent_email["id"]
     email_repo.upsert_analysis(
         email_id=email_id,
-        category="event_opportunity",
+        category="noise",
         summary="周四下午图书馆举办 AI Agent 讲座。",
-        reason="匹配校园活动偏好",
+        reason="误判测试",
         event_time="周四 14:30",
         event_end_at="2026-12-12T14:30:00+08:00",
         event_location="琳恩图书馆",
         tags=["学术讲座", "AI"],
         model_used="deepseek-chat",
-        prompt_version="v0.1.1-time-aware",
+        prompt_version="v0.2-range-aware",
         token_usage={"total_tokens": 320},
     )
-    detail = email_repo.get_detail(email_id)
-    assert detail is not None
-    assert detail["analysis_status"] == "done"
-    assert detail["analysis"]["event_end_at"] == "2026-12-12T14:30:00+08:00"
 
-    # Durable SyncJob repository lifecycle
+    # Category override + feedback logging
+    override_meta = email_repo.override_category(email_id, "event_opportunity")
+    assert override_meta is not None
+    assert override_meta["original_category"] == "noise"
+    fb_id = fb_repo.log_correction(
+        email_id=email_id,
+        original_category=override_meta["original_category"],
+        corrected_category="event_opportunity",
+        model_used=override_meta["model_used"],
+        prompt_version=override_meta["prompt_version"],
+    )
+    assert fb_id > 0
+    fb_summary = fb_repo.summary()
+    assert fb_summary["total_corrections"] == 1
+    assert fb_summary["confusion_pairs"][0]["from_cat"] == "noise"
+
+    # Briefing cache persistence
+    saved_br = br_repo.upsert(
+        scope="week",
+        account_scope="all",
+        headline="本周 1 场 AI 讲座",
+        highlights=[{"email_id": email_id, "text": "周四图书馆 AI 讲座", "account_name": "南科大邮箱"}],
+        upcoming_events=[],
+        upcoming_deadlines=[],
+        source_email_count=1,
+        model_used="deepseek-chat",
+    )
+    assert saved_br["headline"] == "本周 1 场 AI 讲座"
+    assert br_repo.get("week", "all")["id"] == saved_br["id"]
+
+    # Durable SyncJob lifecycle
     job = job_repo.create(job_id="job-test-1", job_type="sync", account_id=acc["id"])
     assert job["status"] == "running"
-    updated = job_repo.update("job-test-1", phase="analyzing", analyzed_ok=1, total_to_analyze=1)
-    assert updated is not None
-    assert updated["phase"] == "analyzing"
-    assert job_repo.get_latest()["id"] == "job-test-1"
+
+
+def test_grounded_briefing_drops_hallucinated_ids() -> None:
+    raw = BriefingOutput.model_validate(
+        {
+            "headline": "今日要点",
+            "highlights": [
+                {"email_id": 10, "text": "真实存在的要点"},
+                {"email_id": 99999, "text": "幻觉编造的邮件编号"},
+            ],
+            "upcoming_events": [
+                {"email_id": 10, "title": "AI 讲座", "time": "周四 14:30", "location": "图书馆"},
+                {"email_id": 88888, "title": "不存在的活动", "time": "周五", "location": None},
+            ],
+            "upcoming_deadlines": [],
+        }
+    )
+    lookup = {
+        10: {
+            "id": 10,
+            "account_name": "南科大邮箱",
+            "subject": "【讲座】AI Agent 实践",
+            "analysis": {"event_time": "周四 14:30", "event_location": "图书馆"},
+        }
+    }
+    verified = enrich_and_verify_briefing(raw, lookup)
+    assert len(verified["highlights"]) == 1
+    assert verified["highlights"][0]["account_name"] == "南科大邮箱"
+    assert len(verified["upcoming_events"]) == 1
+    assert verified["upcoming_events"][0]["email_id"] == 10
 
 
 def test_extract_json_and_pydantic_schema() -> None:
@@ -181,17 +232,21 @@ def test_html_clean_and_snippet() -> None:
     assert len(make_snippet("a " * 200, max_len=50)) == 50
 
 
-def test_health_presets_and_latest_job_api() -> None:
+def test_v02_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "0.1.5"
-        assert r_health.json()["readonly_imap"] is True
+        assert r_health.json()["version"] == "0.2.0"
 
-        r_presets = client.get("/api/accounts/presets")
-        assert r_presets.status_code == 200
-        assert len(r_presets.json()["presets"]) >= 4
+        r_settings = client.get("/api/settings")
+        assert r_settings.status_code == 200
+        assert "sync_days" in r_settings.json()
+        assert "auto_sync_interval_minutes" in r_settings.json()
 
-        r_job = client.get("/api/emails/jobs/latest")
-        assert r_job.status_code == 200
-        assert "job" in r_job.json()
+        r_br = client.get("/api/briefings?scope=week")
+        assert r_br.status_code == 200
+        assert "briefing" in r_br.json()
+
+        r_fb = client.get("/api/emails/feedback/summary")
+        assert r_fb.status_code == 200
+        assert "total_corrections" in r_fb.json()

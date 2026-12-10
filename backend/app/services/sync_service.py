@@ -7,10 +7,12 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.agent.analyzer import PROMPT_VERSION, EmailAnalyzer
+from app.agent.briefing import BriefingGenerator, BriefingScope, build_rule_fallback_briefing
 from app.config import DEFAULT_SYNC_DAYS
 from app.db.crypto import get_cipher
 from app.db.database import Database, db
 from app.db.repositories.account_repo import AccountRepository
+from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.settings_repo import SettingsRepository
 from app.providers.imap_provider import IMAPProvider
@@ -54,15 +56,25 @@ class SyncAndAnalyzeResult:
         }
 
 
+def _get_configured_sync_days(database: Database = db) -> int:
+    raw = SettingsRepository(database).get_all().get("sync_days", str(DEFAULT_SYNC_DAYS))
+    try:
+        val = int(raw)
+        return val if val in (7, 14, 30) else max(1, min(val, 60))
+    except ValueError:
+        return DEFAULT_SYNC_DAYS
+
+
 def sync_accounts(
     database: Database = db,
     account_id: int | None = None,
-    days: int = DEFAULT_SYNC_DAYS,
+    days: int | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> list[AccountSyncReport]:
     cipher = get_cipher()
     acc_repo = AccountRepository(database)
     email_repo = EmailRepository(database)
+    effective_days = days if days is not None else _get_configured_sync_days(database)
     rows = acc_repo.list_enabled(account_id=account_id)
 
     total_accounts = len(rows)
@@ -99,7 +111,13 @@ def sync_accounts(
                 imap_port=row["imap_port"],
                 use_ssl=bool(row["use_ssl"]),
             )
-            raw_emails = provider.fetch_recent(days=days, last_uid=row["last_uid"])
+            # Fix last_uid backfill block: when user widens sync window (e.g. 7d -> 14d/30d),
+            # temporarily ignore last_uid so older emails in the wider window are backfilled.
+            prev_synced_days = int(row.get("synced_days") or 7)
+            need_backfill = effective_days > prev_synced_days
+            fetch_last_uid = None if need_backfill else row["last_uid"]
+
+            raw_emails = provider.fetch_recent(days=effective_days, last_uid=fetch_last_uid)
             report.fetched = len(raw_emails)
 
             max_uid = row["last_uid"] or 0
@@ -109,7 +127,11 @@ def sync_accounts(
 
             report.inserted = email_repo.insert_batch(row["id"], raw_emails)
             total_inserted += report.inserted
-            acc_repo.mark_synced(row["id"], max_uid or row["last_uid"])
+            acc_repo.mark_synced(
+                row["id"],
+                max_uid or row["last_uid"],
+                synced_days=effective_days,
+            )
         except Exception as exc:
             report.error = str(exc)
 
@@ -132,6 +154,7 @@ def analyze_pending_emails(
     database: Database = db,
     include_failed: bool = False,
     force_all: bool = False,
+    days: int | None = None,
     limit: int | None = None,
     max_workers: int | None = None,
     on_progress: ProgressCallback | None = None,
@@ -155,7 +178,7 @@ def analyze_pending_emails(
     # Adaptive concurrency: 16 workers for cloud APIs (DeepSeek/OpenAI/Qwen), 2 for local Ollama.
     effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 16)
     items = email_repo.list_for_analysis(
-        include_failed=include_failed, force_all=force_all, limit=limit
+        include_failed=include_failed, force_all=force_all, days=days, limit=limit
     )
 
     if not items:
@@ -234,7 +257,7 @@ def analyze_pending_emails(
 def run_sync_and_analyze(
     database: Database = db,
     account_id: int | None = None,
-    days: int = DEFAULT_SYNC_DAYS,
+    days: int | None = None,
     retry_failed: bool = False,
     on_progress: ProgressCallback | None = None,
 ) -> SyncAndAnalyzeResult:
@@ -252,3 +275,58 @@ def run_sync_and_analyze(
     result.analyzed_failed = failed
     result.ai_skipped_reason = skipped
     return result
+
+
+def generate_briefing(
+    *,
+    scope: BriefingScope = "week",
+    account_id: int | None = None,
+    database: Database = db,
+) -> dict[str, Any]:
+    """Generate and persist a grounded daily/weekly briefing with verified email_id citations."""
+    days = 1 if scope == "today" else 7
+    account_scope = str(account_id) if account_id is not None else "all"
+
+    email_repo = EmailRepository(database)
+    briefing_repo = BriefingRepository(database)
+    settings = SettingsRepository(database).get_all()
+
+    candidates = email_repo.list_emails(
+        account_id=account_id,
+        days=days,
+        exclude_noise=True,
+        limit=60,
+    )
+
+    base_url = settings.get("ai_base_url", "").strip()
+    model = settings.get("ai_model", "").strip()
+    encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
+    preference = settings.get("user_preference_prompt", "").strip()
+
+    api_key = get_cipher().decrypt(encrypted_key) if encrypted_key else ""
+    is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
+
+    used_model = model or "rule-fallback"
+    if candidates and base_url and model and (api_key or is_local_ollama):
+        try:
+            gen = BriefingGenerator(base_url=base_url, api_key=api_key, model=model)
+            data = gen.generate(
+                scope=scope, candidates=candidates, user_preference=preference
+            )
+        except Exception:
+            used_model = "rule-fallback"
+            data = build_rule_fallback_briefing(scope, candidates)
+    else:
+        used_model = "rule-fallback"
+        data = build_rule_fallback_briefing(scope, candidates)
+
+    return briefing_repo.upsert(
+        scope=scope,
+        account_scope=account_scope,
+        headline=data["headline"],
+        highlights=data["highlights"],
+        upcoming_events=data["upcoming_events"],
+        upcoming_deadlines=data["upcoming_deadlines"],
+        source_email_count=len(candidates),
+        model_used=used_model,
+    )

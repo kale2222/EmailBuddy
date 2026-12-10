@@ -78,7 +78,7 @@ export function Sidebar({
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-semibold tracking-tight text-zinc-900">EmailBuddy</span>
-              <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">v0.1.5</span>
+              <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">v0.2</span>
             </div>
             <div className="flex items-center gap-1 text-[11px] text-emerald-600">
               <ShieldCheck className="h-3 w-3" />

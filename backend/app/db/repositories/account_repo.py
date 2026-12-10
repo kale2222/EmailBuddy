@@ -138,12 +138,26 @@ class AccountRepository:
             ).fetchone()
         return self.serialize(row)
 
-    def mark_synced(self, account_id: int, last_uid: int | None) -> None:
+    def mark_synced(
+        self, account_id: int, last_uid: int | None, synced_days: int | None = None
+    ) -> None:
         with self.db.connect() as conn:
-            conn.execute(
-                "UPDATE accounts SET last_sync_at = ?, last_uid = COALESCE(?, last_uid) WHERE id = ?",
-                (utc_now_iso(), last_uid, account_id),
-            )
+            if synced_days is not None:
+                conn.execute(
+                    """
+                    UPDATE accounts
+                    SET last_sync_at = ?,
+                        last_uid = COALESCE(?, last_uid),
+                        synced_days = MAX(COALESCE(synced_days, 7), ?)
+                    WHERE id = ?
+                    """,
+                    (utc_now_iso(), last_uid, synced_days, account_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE accounts SET last_sync_at = ?, last_uid = COALESCE(?, last_uid) WHERE id = ?",
+                    (utc_now_iso(), last_uid, account_id),
+                )
 
     def delete(self, account_id: int) -> bool:
         with self.db.connect() as conn:

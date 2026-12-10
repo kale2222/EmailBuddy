@@ -1,4 +1,14 @@
-import type { Account, AppSettings, EmailItem, ImapPreset, SyncJob, SyncReport } from "../types";
+import type {
+  Account,
+  AppSettings,
+  Briefing,
+  BriefingScope,
+  EmailCategory,
+  EmailItem,
+  FeedbackSummary,
+  ImapPreset,
+  SyncJob,
+} from "../types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -42,14 +52,22 @@ export const api = {
     ai_api_key?: string;
     ai_model?: string;
     user_preference_prompt?: string;
+    sync_days?: number;
+    auto_sync_interval_minutes?: number;
   }) => request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
   testAi: (payload: { ai_base_url: string; ai_api_key?: string; ai_model: string }) =>
     request<{ ok: boolean; message: string }>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(payload) }),
 
   // Emails
-  listEmails: (params?: { account_id?: number | null; hide_handled?: boolean; only_starred?: boolean }) => {
+  listEmails: (params?: {
+    account_id?: number | null;
+    days?: number | null;
+    hide_handled?: boolean;
+    only_starred?: boolean;
+  }) => {
     const q = new URLSearchParams();
     if (params?.account_id) q.set("account_id", String(params.account_id));
+    if (params?.days) q.set("days", String(params.days));
     if (params?.hide_handled) q.set("hide_handled", "true");
     if (params?.only_starred) q.set("only_starred", "true");
     const qs = q.toString();
@@ -61,6 +79,29 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  correctCategory: (id: number, category: EmailCategory, note: string = "") =>
+    request<{
+      ok: boolean;
+      category: EmailCategory;
+      original_category: string | null;
+      feedback_id: number | null;
+    }>(`/api/emails/${id}/category`, {
+      method: "PATCH",
+      body: JSON.stringify({ category, note }),
+    }),
+  getFeedbackSummary: () => request<FeedbackSummary>("/api/emails/feedback/summary"),
+
+  // Briefings
+  getBriefing: (scope: BriefingScope, accountId: number | null) => {
+    const q = new URLSearchParams({ scope });
+    if (accountId !== null) q.set("account_id", String(accountId));
+    return request<{ briefing: Briefing | null }>(`/api/briefings?${q.toString()}`);
+  },
+  generateBriefing: (scope: BriefingScope, accountId: number | null) =>
+    request<{ briefing: Briefing }>("/api/briefings/generate", {
+      method: "POST",
+      body: JSON.stringify({ scope, account_id: accountId }),
+    }),
 
   // Async background sync jobs & progress
   startSyncAsync: (payload?: { account_id?: number | null; days?: number; retry_failed?: boolean }) =>
@@ -68,15 +109,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload || {}),
     }),
-  startReanalyzeAsync: (forceAll: boolean = false) =>
-    request<{ job: SyncJob; created: boolean }>(
-      `/api/emails/reanalyze/async${forceAll ? "?force_all=true" : ""}`,
+  startReanalyzeAsync: (opts?: { forceAll?: boolean; days?: number | null }) => {
+    const q = new URLSearchParams();
+    if (opts?.forceAll) q.set("force_all", "true");
+    if (opts?.days) q.set("days", String(opts.days));
+    const qs = q.toString();
+    return request<{ job: SyncJob; created: boolean }>(
+      `/api/emails/reanalyze/async${qs ? `?${qs}` : ""}`,
       { method: "POST" }
-    ),
+    );
+  },
   getJob: (jobId: string) => request<{ job: SyncJob }>(`/api/emails/jobs/${jobId}`),
   getLatestJob: () => request<{ job: SyncJob | null }>("/api/emails/jobs/latest"),
-
-  // Legacy blocking endpoints
-  syncAndAnalyze: (payload?: { account_id?: number | null; days?: number; retry_failed?: boolean }) =>
-    request<SyncReport>("/api/emails/sync", { method: "POST", body: JSON.stringify(payload || {}) }),
 };

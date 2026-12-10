@@ -1,4 +1,4 @@
-import { Check, Clock, MapPin, Star, AlertCircle, AlertTriangle } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, Clock, MapPin, Paperclip, Star } from "lucide-react";
 import type { EmailCategory, EmailItem } from "../types";
 import { getTimeStatus } from "../utils/timeStatus";
 
@@ -7,6 +7,7 @@ interface EmailCardProps {
   onOpen: (email: EmailItem) => void;
   onToggleHandled: (email: EmailItem) => void;
   onToggleStarred: (email: EmailItem) => void;
+  onCorrectCategory: (email: EmailItem, category: EmailCategory) => void;
 }
 
 const DOT_MAP: Record<EmailCategory, string> = {
@@ -15,6 +16,13 @@ const DOT_MAP: Record<EmailCategory, string> = {
   fyi: "bg-sky-500",
   noise: "bg-zinc-400",
 };
+
+const CATEGORY_OPTIONS: Array<{ value: EmailCategory; label: string }> = [
+  { value: "action_required", label: "移至：待办与截止" },
+  { value: "event_opportunity", label: "移至：活动与机会" },
+  { value: "fyi", label: "移至：值得了解" },
+  { value: "noise", label: "移至：已过滤噪音" },
+];
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -26,7 +34,13 @@ function formatTime(iso: string): string {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${hhmm}`;
 }
 
-export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: EmailCardProps) {
+export function EmailCard({
+  email,
+  onOpen,
+  onToggleHandled,
+  onToggleStarred,
+  onCorrectCategory,
+}: EmailCardProps) {
   const analysis = email.analysis;
   const dotClass = analysis ? DOT_MAP[analysis.category] : "bg-amber-400";
   const timeStatus = getTimeStatus(analysis?.event_end_at);
@@ -58,6 +72,9 @@ export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: E
             </span>
             <span className="text-zinc-300">·</span>
             <span className="tabular-nums text-zinc-400">{formatTime(email.received_at)}</span>
+            {email.has_attachments && (
+              <Paperclip className="h-3 w-3 text-zinc-400" aria-label="含附件" />
+            )}
           </div>
 
           {/* Primary summary or subject */}
@@ -67,9 +84,7 @@ export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: E
 
           {/* Original subject when analyzed */}
           {analysis && (
-            <p className="mt-0.5 truncate text-xs text-zinc-500">
-              原主题：{email.subject}
-            </p>
+            <p className="mt-0.5 truncate text-xs text-zinc-500">原主题：{email.subject}</p>
           )}
 
           {/* Failed/pending hint */}
@@ -125,23 +140,39 @@ export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: E
                 </span>
               ))}
               {analysis.reason && (
-                <span className="ml-auto text-[11px] text-zinc-400">
-                  {analysis.reason}
-                </span>
+                <span className="ml-auto text-[11px] text-zinc-400">{analysis.reason}</span>
               )}
             </div>
           )}
         </div>
 
-        {/* Hover / Active quick actions */}
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleStarred(email);
+        {/* Hover / Active quick actions + 1-click category correction */}
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <select
+            aria-label="修改分类"
+            title="AI 分错了？一键纠偏分类"
+            value={analysis?.category ?? ""}
+            onChange={(e) => {
+              const val = e.target.value as EmailCategory;
+              if (val) onCorrectCategory(email, val);
             }}
+            className="h-7 cursor-pointer rounded-md border border-zinc-200 bg-white px-1.5 text-[11px] text-zinc-500 opacity-0 outline-none transition hover:border-zinc-300 hover:text-zinc-900 focus:opacity-100 group-hover:opacity-100"
+          >
+            {!analysis && <option value="">手动分类…</option>}
+            {CATEGORY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            onClick={() => onToggleStarred(email)}
             title={email.is_starred ? "取消收藏" : "本地收藏"}
-            className={`rounded-md p-1.5 transition ${
+            className={`cursor-pointer rounded-md p-1.5 transition ${
               email.is_starred
                 ? "text-amber-500 hover:bg-amber-50"
                 : "text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-600 group-hover:opacity-100"
@@ -150,12 +181,9 @@ export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: E
             <Star className={`h-4 w-4 ${email.is_starred ? "fill-amber-400" : ""}`} />
           </button>
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleHandled(email);
-            }}
+            onClick={() => onToggleHandled(email)}
             title={email.is_handled ? "取消已处理" : "本地标记已处理"}
-            className={`rounded-md p-1.5 transition ${
+            className={`cursor-pointer rounded-md p-1.5 transition ${
               email.is_handled
                 ? "bg-emerald-50 text-emerald-600"
                 : "text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-700 group-hover:opacity-100"

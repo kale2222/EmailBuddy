@@ -1,4 +1,6 @@
 export type EmailCategory = "action_required" | "event_opportunity" | "fyi" | "noise";
+export type BriefingScope = "today" | "week";
+export type TimeWindow = 1 | 7 | null;
 
 export interface EmailAnalysis {
   category: EmailCategory;
@@ -59,6 +61,60 @@ export interface AppSettings {
   ai_model: string;
   has_api_key: boolean;
   user_preference_prompt: string;
+  sync_days: number;
+  auto_sync_interval_minutes: number;
+}
+
+export interface BriefingHighlight {
+  email_id: number;
+  text: string;
+  account_name: string;
+  subject?: string;
+}
+
+export interface BriefingEvent {
+  email_id: number;
+  title: string;
+  time: string;
+  location: string | null;
+  account_name: string;
+  subject?: string;
+}
+
+export interface BriefingDeadline {
+  email_id: number;
+  title: string;
+  deadline: string;
+  account_name: string;
+  subject?: string;
+}
+
+export interface Briefing {
+  id: number;
+  scope: BriefingScope;
+  account_scope: string;
+  headline: string;
+  highlights: BriefingHighlight[];
+  upcoming_events: BriefingEvent[];
+  upcoming_deadlines: BriefingDeadline[];
+  source_email_count: number;
+  model_used: string;
+  generated_at: string;
+}
+
+export interface FeedbackSummary {
+  total_corrections: number;
+  confusion_pairs: Array<{ from_cat: string; to_cat: string; cnt: number }>;
+  recent: Array<{
+    id: number;
+    email_id: number;
+    original_category: string | null;
+    corrected_category: string;
+    prompt_version: string;
+    created_at: string;
+    subject: string;
+    account_name: string;
+  }>;
 }
 
 export interface SyncReport {

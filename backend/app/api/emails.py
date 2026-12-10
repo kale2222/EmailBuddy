@@ -1,19 +1,21 @@
-"""Email listing, detail reading, local state markers, and async sync/analyze jobs."""
+"""Email listing, detail reading, local state markers, category correction, and async sync jobs."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.config import DEFAULT_SYNC_DAYS
+from app.agent.schemas import EmailCategory
 from app.db.database import db
 from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.feedback_repo import FeedbackRepository
 from app.services.job_manager import job_manager
 from app.services.sync_service import analyze_pending_emails, run_sync_and_analyze
 
 router = APIRouter(prefix="/api/emails", tags=["emails"])
 email_repo = EmailRepository()
+feedback_repo = FeedbackRepository()
 
 
 class EmailStateUpdate(BaseModel):
@@ -21,27 +23,39 @@ class EmailStateUpdate(BaseModel):
     is_starred: bool | None = None
 
 
+class CategoryCorrectionRequest(BaseModel):
+    category: EmailCategory
+    note: str = Field(default="", max_length=200)
+
+
 class SyncRequest(BaseModel):
     account_id: int | None = None
-    days: int = DEFAULT_SYNC_DAYS
+    days: int | None = Field(default=None, ge=1, le=60)
     retry_failed: bool = False
 
 
 @router.get("")
 def list_emails(
     account_id: int | None = Query(default=None),
+    days: int | None = Query(default=None, ge=1, le=365),
     hide_handled: bool = Query(default=False),
     only_starred: bool = Query(default=False),
-    limit: int = Query(default=200, ge=1, le=500),
+    limit: int = Query(default=250, ge=1, le=500),
 ) -> dict:
     return {
         "emails": email_repo.list_emails(
             account_id=account_id,
+            days=days,
             hide_handled=hide_handled,
             only_starred=only_starred,
             limit=limit,
         )
     }
+
+
+@router.get("/feedback/summary")
+def get_feedback_summary() -> dict:
+    return feedback_repo.summary()
 
 
 @router.get("/jobs/latest")
@@ -84,8 +98,11 @@ def trigger_sync_async(payload: SyncRequest | None = None) -> dict:
 
 
 @router.post("/reanalyze/async", status_code=202)
-def trigger_reanalyze_async(force_all: bool = Query(default=False)) -> dict:
-    job, created = job_manager.start_reanalyze_job(force_all=force_all)
+def trigger_reanalyze_async(
+    force_all: bool = Query(default=False),
+    days: int | None = Query(default=None, ge=1, le=365),
+) -> dict:
+    job, created = job_manager.start_reanalyze_job(force_all=force_all, days=days)
     return {"job": job, "created": created}
 
 
@@ -103,11 +120,15 @@ def trigger_sync_blocking(payload: SyncRequest | None = None) -> dict:
 
 
 @router.post("/reanalyze")
-def reanalyze_emails(force_all: bool = Query(default=False)) -> dict:
+def reanalyze_emails(
+    force_all: bool = Query(default=False),
+    days: int | None = Query(default=None, ge=1, le=365),
+) -> dict:
     ok, failed, skipped = analyze_pending_emails(
         database=db,
         include_failed=True,
         force_all=force_all,
+        days=days,
     )
     return {
         "analyzed_ok": ok,
@@ -132,3 +153,28 @@ def update_email_state(email_id: int, payload: EmailStateUpdate) -> dict:
     if not updated:
         raise HTTPException(status_code=404, detail="邮件不存在")
     return updated
+
+
+@router.patch("/{email_id}/category")
+def correct_email_category(email_id: int, payload: CategoryCorrectionRequest) -> dict:
+    meta = email_repo.override_category(email_id, payload.category)
+    if not meta:
+        raise HTTPException(status_code=404, detail="邮件不存在")
+
+    feedback_id = None
+    if meta["original_category"] != payload.category:
+        feedback_id = feedback_repo.log_correction(
+            email_id=email_id,
+            original_category=meta["original_category"],
+            corrected_category=payload.category,
+            model_used=meta["model_used"],
+            prompt_version=meta["prompt_version"],
+            note=payload.note,
+        )
+
+    return {
+        "ok": True,
+        "category": payload.category,
+        "original_category": meta["original_category"],
+        "feedback_id": feedback_id,
+    }

@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { EmailItem, SyncJob } from "../types";
+import type { BriefingScope, EmailCategory, EmailItem, SyncJob, TimeWindow } from "../types";
 
 export const queryKeys = {
   accounts: ["accounts"] as const,
   settings: ["settings"] as const,
   presets: ["presets"] as const,
-  emails: (accountId: number | null, hideHandled: boolean) =>
-    ["emails", accountId ?? "all", hideHandled] as const,
+  feedback: ["feedback"] as const,
+  briefing: (scope: BriefingScope, accountId: number | null) =>
+    ["briefing", scope, accountId ?? "all"] as const,
+  emails: (accountId: number | null, days: TimeWindow, hideHandled: boolean) =>
+    ["emails", accountId ?? "all", days ?? "all", hideHandled] as const,
   emailDetail: (emailId: number | null) => ["emailDetail", emailId] as const,
 };
 
@@ -37,11 +40,40 @@ export function useImapPresets(enabled: boolean) {
   });
 }
 
-export function useEmails(accountId: number | null, hideHandled: boolean) {
+export function useFeedbackSummary(enabled: boolean = true) {
   return useQuery({
-    queryKey: queryKeys.emails(accountId, hideHandled),
+    queryKey: queryKeys.feedback,
+    queryFn: () => api.getFeedbackSummary(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useBriefing(scope: BriefingScope, accountId: number | null, enabled: boolean = true) {
+  return useQuery({
+    queryKey: queryKeys.briefing(scope, accountId),
+    queryFn: async () => (await api.getBriefing(scope, accountId)).briefing,
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useGenerateBriefing() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ scope, accountId }: { scope: BriefingScope; accountId: number | null }) =>
+      api.generateBriefing(scope, accountId),
+    onSuccess: (data, vars) => {
+      qc.setQueryData(queryKeys.briefing(vars.scope, vars.accountId), data.briefing);
+    },
+  });
+}
+
+export function useEmails(accountId: number | null, days: TimeWindow, hideHandled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.emails(accountId, days, hideHandled),
     queryFn: async () =>
-      (await api.listEmails({ account_id: accountId, hide_handled: hideHandled })).emails,
+      (await api.listEmails({ account_id: accountId, days, hide_handled: hideHandled })).emails,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
@@ -101,6 +133,55 @@ export function useUpdateEmailState() {
   });
 }
 
+export function useCorrectCategory() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, category }: { id: number; category: EmailCategory }) =>
+      api.correctCategory(id, category),
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["emails"] });
+      const prevLists = qc.getQueriesData<EmailItem[]>({ queryKey: ["emails"] });
+
+      const patchItem = (item: EmailItem): EmailItem =>
+        item.id === vars.id
+          ? {
+              ...item,
+              analysis_status: "done",
+              analysis: item.analysis
+                ? { ...item.analysis, category: vars.category, reason: "用户手动纠偏" }
+                : {
+                    category: vars.category,
+                    summary: item.subject,
+                    reason: "用户手动分类",
+                    event_time: null,
+                    event_end_at: null,
+                    event_location: null,
+                    tags: [],
+                    model_used: "manual",
+                  },
+            }
+          : item;
+
+      qc.setQueriesData<EmailItem[]>({ queryKey: ["emails"] }, (old) =>
+        old ? old.map(patchItem) : old
+      );
+      qc.setQueryData<EmailItem | undefined>(queryKeys.emailDetail(vars.id), (old) =>
+        old ? patchItem(old) : old
+      );
+      return { prevLists };
+    },
+    onError: (_err, _vars, ctx) => {
+      ctx?.prevLists.forEach(([key, data]) => qc.setQueryData(key, data));
+    },
+    onSettled: (_data, _err, vars) => {
+      qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: queryKeys.emailDetail(vars.id) });
+      qc.invalidateQueries({ queryKey: queryKeys.feedback });
+    },
+  });
+}
+
 export function formatSyncJobMessage(job: SyncJob): string {
   if (job.status === "failed") {
     return `任务异常：${job.error || "未知错误"}`;
@@ -134,7 +215,6 @@ export function useSyncJobController() {
   const [activeJob, setActiveJob] = useState<SyncJob | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
-  // Resume displaying a running job if the page was refreshed mid-sync
   useEffect(() => {
     api
       .getLatestJob()
@@ -146,7 +226,6 @@ export function useSyncJobController() {
       .catch(() => {});
   }, []);
 
-  // Subscribe to SSE progress while a job is running
   useEffect(() => {
     if (!activeJob || activeJob.status !== "running") return;
 
@@ -169,14 +248,13 @@ export function useSyncJobController() {
         const snap = JSON.parse(ev.data) as SyncJob;
         handleSnapshot(snap);
       } catch {
-        // Ignore malformed keep-alives
+        // ignore keep-alives
       }
     };
 
     es.onerror = () => {
       if (closed) return;
       es.close();
-      // Fallback single poll on SSE hiccup
       api
         .getJob(activeJob.id)
         .then((res) => handleSnapshot(res.job))
@@ -199,10 +277,10 @@ export function useSyncJobController() {
     }
   };
 
-  const startReanalyze = async (forceAll: boolean = false) => {
+  const startReanalyze = async (opts?: { forceAll?: boolean; days?: number | null }) => {
     setBanner(null);
     try {
-      const res = await api.startReanalyzeAsync(forceAll);
+      const res = await api.startReanalyzeAsync(opts);
       setActiveJob(res.job);
     } catch (err) {
       setBanner(`启动分析失败：${(err as Error).message}`);
