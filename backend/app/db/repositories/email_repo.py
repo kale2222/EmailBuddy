@@ -47,6 +47,9 @@ class EmailRepository:
                     "event_time": row["event_time"],
                     "event_end_at": row["event_end_at"],
                     "event_location": row["event_location"],
+                    "triage_source": row["triage_source"] if "triage_source" in row.keys() and row["triage_source"] else "llm",
+                    "noise_type": row["noise_type"] if "noise_type" in row.keys() else None,
+                    "relevance_score": row["relevance_score"] if "relevance_score" in row.keys() and row["relevance_score"] is not None else 3,
                     "tags": tags,
                     "model_used": row["model_used"],
                 }
@@ -136,7 +139,8 @@ class EmailRepository:
                        a.name AS account_name,
                        a.email AS account_email,
                        ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
-                       ea.event_location, ea.tags_json, ea.model_used
+                       ea.event_location, ea.triage_source, ea.noise_type, ea.relevance_score,
+                       ea.tags_json, ea.model_used
                 FROM emails e
                 JOIN accounts a ON a.id = e.account_id
                 LEFT JOIN email_analyses ea ON ea.email_id = e.id
@@ -156,7 +160,8 @@ class EmailRepository:
                        a.name AS account_name,
                        a.email AS account_email,
                        ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
-                       ea.event_location, ea.tags_json, ea.model_used
+                       ea.event_location, ea.triage_source, ea.noise_type, ea.relevance_score,
+                       ea.tags_json, ea.model_used
                 FROM emails e
                 JOIN accounts a ON a.id = e.account_id
                 LEFT JOIN email_analyses ea ON ea.email_id = e.id
@@ -206,7 +211,7 @@ class EmailRepository:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
             SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
-                   a.name AS account_name
+                   e.list_unsubscribe, a.name AS account_name
             FROM emails e
             JOIN accounts a ON a.id = e.account_id
             {where_sql}
@@ -288,6 +293,9 @@ class EmailRepository:
         model_used: str,
         prompt_version: str,
         token_usage: dict[str, Any],
+        triage_source: str = "llm",
+        noise_type: str | None = None,
+        relevance_score: int = 3,
     ) -> None:
         now = utc_now_iso()
         with self.db.connect() as conn:
@@ -295,8 +303,9 @@ class EmailRepository:
                 """
                 INSERT INTO email_analyses (
                     email_id, category, summary, reason, event_time, event_end_at, event_location,
+                    triage_source, noise_type, relevance_score,
                     tags_json, model_used, prompt_version, token_usage_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(email_id) DO UPDATE SET
                     category = excluded.category,
                     summary = excluded.summary,
@@ -304,6 +313,9 @@ class EmailRepository:
                     event_time = excluded.event_time,
                     event_end_at = excluded.event_end_at,
                     event_location = excluded.event_location,
+                    triage_source = excluded.triage_source,
+                    noise_type = excluded.noise_type,
+                    relevance_score = excluded.relevance_score,
                     tags_json = excluded.tags_json,
                     model_used = excluded.model_used,
                     prompt_version = excluded.prompt_version,
@@ -318,6 +330,9 @@ class EmailRepository:
                     event_time,
                     event_end_at,
                     event_location,
+                    triage_source,
+                    noise_type,
+                    relevance_score,
                     json.dumps(tags, ensure_ascii=False),
                     model_used,
                     prompt_version,
@@ -329,6 +344,129 @@ class EmailRepository:
                 "UPDATE emails SET analysis_status = 'done', analysis_error = NULL WHERE id = ?",
                 (email_id,),
             )
+
+    def get_triage_stats(self) -> dict[str, Any]:
+        """Compute hybrid triage savings, LLM token usage, and noise cluster breakdown."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT category, triage_source, noise_type, token_usage_json
+                FROM email_analyses
+                """
+            ).fetchall()
+
+        total = len(rows)
+        llm_count = 0
+        rule_count = 0
+        manual_count = 0
+        rule_breakdown: dict[str, int] = {}
+        noise_clusters: dict[str, int] = {"otp": 0, "promo": 0, "subscription": 0, "system": 0}
+        total_tokens = 0
+        llm_with_tokens = 0
+
+        for r in rows:
+            src = r["triage_source"] or "llm"
+            if src.startswith("rule_"):
+                rule_count += 1
+                rule_breakdown[src] = rule_breakdown.get(src, 0) + 1
+            elif src == "manual":
+                manual_count += 1
+            else:
+                llm_count += 1
+
+            if r["category"] == "noise":
+                nt = r["noise_type"] or "system"
+                noise_clusters[nt] = noise_clusters.get(nt, 0) + 1
+
+            try:
+                usage = json.loads(r["token_usage_json"] or "{}")
+                t = int(usage.get("total_tokens") or 0)
+                if t > 0:
+                    total_tokens += t
+                    llm_with_tokens += 1
+            except (json.JSONDecodeError, ValueError, TypeError):
+                pass
+
+        avg_tokens = round(total_tokens / llm_with_tokens) if llm_with_tokens > 0 else 1200
+        estimated_saved_tokens = rule_count * avg_tokens
+        interception_rate = round((rule_count / total) * 100, 1) if total > 0 else 0.0
+        # Reference cost estimate using DeepSeek-V3 blended rate (~¥0.002 / 1k tokens)
+        est_cost_rmb = round((total_tokens / 1000) * 0.002, 4)
+        est_saved_rmb = round((estimated_saved_tokens / 1000) * 0.002, 4)
+
+        return {
+            "total_analyzed": total,
+            "llm_count": llm_count,
+            "rule_intercepted_count": rule_count,
+            "manual_count": manual_count,
+            "interception_rate_pct": interception_rate,
+            "rule_breakdown": rule_breakdown,
+            "noise_clusters": noise_clusters,
+            "total_llm_tokens": total_tokens,
+            "avg_tokens_per_llm_email": avg_tokens,
+            "estimated_saved_tokens": estimated_saved_tokens,
+            "estimated_cost_rmb": est_cost_rmb,
+            "estimated_saved_rmb": est_saved_rmb,
+        }
+
+    def apply_sender_rule_retroactively(
+        self, *, match_value: str, rule_type: str, note: str = ""
+    ) -> int:
+        """Update existing emails from this sender/domain immediately when user adds a VIP/block rule."""
+        target = match_value.strip().lower()
+        if not target:
+            return 0
+        with self.db.connect() as conn:
+            if target.startswith("@"):
+                rows = conn.execute(
+                    "SELECT id, subject, sender_name, sender_email FROM emails WHERE lower(sender_email) LIKE ?",
+                    (f"%{target}",),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, subject, sender_name, sender_email FROM emails WHERE lower(sender_email) = ? OR lower(sender_email) LIKE ?",
+                    (target, f"%@{target}"),
+                ).fetchall()
+
+        updated = 0
+        note_text = f"（{note}）" if note else ""
+        for r in rows:
+            if rule_type == "vip":
+                self.upsert_analysis(
+                    email_id=r["id"],
+                    category="action_required",
+                    summary=r["subject"][:90] or f"VIP 发件人：{r['sender_name'] or r['sender_email']}",
+                    reason=f"命中 VIP 名单{note_text}（0 Token 直通）",
+                    event_time=None,
+                    event_end_at=None,
+                    event_location=None,
+                    tags=["VIP发件人"],
+                    model_used="local-rule",
+                    prompt_version="rule-v0.3",
+                    token_usage={},
+                    triage_source="rule_vip",
+                    noise_type=None,
+                    relevance_score=5,
+                )
+            else:
+                self.upsert_analysis(
+                    email_id=r["id"],
+                    category="noise",
+                    summary=r["subject"][:90] or f"已屏蔽发件人：{r['sender_email']}",
+                    reason=f"命中屏蔽名单{note_text}（0 Token 拦截）",
+                    event_time=None,
+                    event_end_at=None,
+                    event_location=None,
+                    tags=["已屏蔽"],
+                    model_used="local-rule",
+                    prompt_version="rule-v0.3",
+                    token_usage={},
+                    triage_source="rule_block",
+                    noise_type="promo",
+                    relevance_score=1,
+                )
+            updated += 1
+        return updated
 
     def mark_analysis_failed(self, email_id: int, error: str) -> None:
         with self.db.connect() as conn:

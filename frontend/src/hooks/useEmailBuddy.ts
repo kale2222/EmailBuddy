@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { BriefingScope, EmailCategory, EmailItem, SyncJob, TimeWindow } from "../types";
+import type { BriefingScope, EmailCategory, EmailItem, RuleType, SyncJob, TimeWindow } from "../types";
 
 export const queryKeys = {
   accounts: ["accounts"] as const,
   settings: ["settings"] as const,
   presets: ["presets"] as const,
   feedback: ["feedback"] as const,
+  rules: ["rules"] as const,
+  triageStats: ["triageStats"] as const,
   briefing: (scope: BriefingScope, accountId: number | null) =>
     ["briefing", scope, accountId ?? "all"] as const,
   emails: (accountId: number | null, days: TimeWindow, hideHandled: boolean) =>
@@ -46,6 +48,47 @@ export function useFeedbackSummary(enabled: boolean = true) {
     queryFn: () => api.getFeedbackSummary(),
     enabled,
     staleTime: 30_000,
+  });
+}
+
+export function useRules(enabled: boolean = true) {
+  return useQuery({
+    queryKey: queryKeys.rules,
+    queryFn: async () => (await api.listRules()).rules,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useTriageStats(enabled: boolean = true) {
+  return useQuery({
+    queryKey: queryKeys.triageStats,
+    queryFn: () => api.getTriageStats(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { rule_type: RuleType; match_value: string; note?: string }) =>
+      api.createRule({ ...payload, apply_existing: true }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.rules });
+      qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: queryKeys.triageStats });
+    },
+  });
+}
+
+export function useDeleteRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.deleteRule(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.rules });
+    },
   });
 }
 

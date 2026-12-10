@@ -191,11 +191,38 @@ def _m004_add_briefings_feedback_and_sync_prefs(conn: sqlite3.Connection) -> Non
         )
 
 
+def _m005_add_rules_and_hybrid_triage_cols(conn: sqlite3.Connection) -> None:
+    new_analysis_cols = [
+        ("triage_source", "TEXT NOT NULL DEFAULT 'llm'"),
+        ("noise_type", "TEXT"),
+        ("relevance_score", "INTEGER NOT NULL DEFAULT 3"),
+    ]
+    for col_name, col_def in new_analysis_cols:
+        if not _column_exists(conn, "email_analyses", col_name):
+            conn.execute(f"ALTER TABLE email_analyses ADD COLUMN {col_name} {col_def}")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_type TEXT NOT NULL,
+            match_value TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(rule_type, match_value)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_rules_type ON rules(rule_type);
+        """
+    )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
     (3, "add_rfc_metadata_and_sync_jobs", _m003_add_rfc_metadata_and_sync_jobs),
     (4, "add_briefings_feedback_and_sync_prefs", _m004_add_briefings_feedback_and_sync_prefs),
+    (5, "add_rules_and_hybrid_triage_cols", _m005_add_rules_and_hybrid_triage_cols),
 ]
 
 

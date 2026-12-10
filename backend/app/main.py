@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.accounts import router as accounts_router
 from app.api.briefings import router as briefings_router
 from app.api.emails import router as emails_router
+from app.api.rules import router as rules_router
 from app.api.settings import router as settings_router
 from app.db.database import db
 from app.services.job_manager import periodic_scheduler
@@ -26,8 +27,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="EmailBuddy API",
-    version="0.2.0",
-    description="Local-first multi-mailbox read-only aggregator, grounded AI briefing & triage API",
+    version="0.3.0",
+    description="Local-first multi-mailbox read-only aggregator, hybrid triage & grounded AI briefing API",
     lifespan=lifespan,
 )
 
@@ -48,8 +49,9 @@ app.include_router(accounts_router)
 app.include_router(settings_router)
 app.include_router(emails_router)
 app.include_router(briefings_router)
+app.include_router(rules_router)
 
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "version": "0.2.0", "readonly_imap": True}
+    return {"status": "ok", "version": "0.3.0", "readonly_imap": True}

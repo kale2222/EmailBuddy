@@ -2,8 +2,16 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
-import { queryKeys, useFeedbackSummary, useImapPresets } from "../hooks/useEmailBuddy";
-import type { Account, AppSettings } from "../types";
+import {
+  queryKeys,
+  useCreateRule,
+  useDeleteRule,
+  useFeedbackSummary,
+  useImapPresets,
+  useRules,
+  useTriageStats,
+} from "../hooks/useEmailBuddy";
+import type { Account, AppSettings, RuleType } from "../types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -11,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface SettingsModalProps {
   open: boolean;
-  initialTab: "accounts" | "ai";
+  initialTab: "accounts" | "ai" | "rules";
   accounts: Account[];
   settings: AppSettings | null;
   onClose: () => void;
@@ -31,8 +39,17 @@ export function SettingsModal({
   const qc = useQueryClient();
   const { data: presets = [] } = useImapPresets(open);
   const { data: feedback } = useFeedbackSummary(open);
-  const [tab, setTab] = useState<"accounts" | "ai">(initialTab);
+  const { data: rules = [] } = useRules(open);
+  const { data: triageStats } = useTriageStats(open);
+  const createRuleMut = useCreateRule();
+  const deleteRuleMut = useDeleteRule();
+
+  const [tab, setTab] = useState<"accounts" | "ai" | "rules">(initialTab);
   const [selectedPreset, setSelectedPreset] = useState("qq");
+  const [ruleType, setRuleType] = useState<RuleType>("vip");
+  const [ruleValue, setRuleValue] = useState("");
+  const [ruleNote, setRuleNote] = useState("");
+  const [ruleMsg, setRuleMsg] = useState<string | null>(null);
 
   // Account form
   const [name, setName] = useState("");
@@ -202,12 +219,13 @@ export function SettingsModal({
 
         <Tabs
           value={tab}
-          onValueChange={(val) => setTab(val as "accounts" | "ai")}
+          onValueChange={(val) => setTab(val as "accounts" | "ai" | "rules")}
           className="flex min-h-0 flex-1 flex-col"
         >
           <TabsList>
             <TabsTrigger value="accounts">邮箱账户（IMAP 只读）</TabsTrigger>
             <TabsTrigger value="ai">AI 模型、同步与偏好</TabsTrigger>
+            <TabsTrigger value="rules">VIP / 屏蔽名单与成本</TabsTrigger>
           </TabsList>
 
           <TabsContent value="accounts">
@@ -528,6 +546,143 @@ export function SettingsModal({
                 </div>
               </div>
             </form>
+          </TabsContent>
+
+          <TabsContent value="rules">
+            <div className="space-y-5">
+              {/* Cost & Token Savings Summary */}
+              {triageStats && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
+                    <div className="text-[11px] text-zinc-500">已分析邮件</div>
+                    <div className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900">
+                      {triageStats.total_analyzed}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
+                    <div className="text-[11px] text-zinc-500">0 Token 规则拦截</div>
+                    <div className="mt-0.5 text-lg font-semibold tabular-nums text-emerald-700">
+                      {triageStats.rule_intercepted_count} 封
+                      <span className="ml-1 text-xs font-normal text-zinc-500">
+                        ({triageStats.interception_rate_pct}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
+                    <div className="text-[11px] text-zinc-500">累计消耗 / 省下 Token</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                      {(triageStats.total_llm_tokens / 1000).toFixed(1)}k
+                      <span className="ml-1 text-xs font-medium text-emerald-600">
+                        / 省 {(triageStats.estimated_saved_tokens / 1000).toFixed(1)}k
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
+                    <div className="text-[11px] text-zinc-500">估算花费（参考）</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                      ¥{triageStats.estimated_cost_rmb.toFixed(3)}
+                      <span className="ml-1 text-xs font-normal text-zinc-500">
+                        (均 {triageStats.avg_tokens_per_llm_email} tok/封)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Add VIP / Block Rule */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!ruleValue.trim()) return;
+                  createRuleMut.mutate(
+                    { rule_type: ruleType, match_value: ruleValue.trim(), note: ruleNote.trim() },
+                    {
+                      onSuccess: (res) => {
+                        setRuleValue("");
+                        setRuleNote("");
+                        setRuleMsg(
+                          `已添加${ruleType === "vip" ? " VIP " : "屏蔽"}规则（同步更新了 ${res.updated_emails} 封已有邮件）`
+                        );
+                      },
+                    }
+                  );
+                }}
+                className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4"
+              >
+                <div className="text-sm font-semibold text-zinc-900">添加发件人规则（0 Token 即时生效）</div>
+                <p className="text-xs text-zinc-500">
+                  输入完整邮箱（如 <code>advisor@sustech.edu.cn</code>）或域名后缀（如 <code>@promo.com</code>）。系统内置验证码自动拦截，且绝不误杀 <code>.edu.cn</code> 高校通知。
+                </p>
+
+                {ruleMsg && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+                    {ruleMsg}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <select
+                    value={ruleType}
+                    onChange={(e) => setRuleType(e.target.value as RuleType)}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  >
+                    <option value="vip">VIP 发件人（直进待办）</option>
+                    <option value="block">屏蔽发件人（直进噪音）</option>
+                  </select>
+                  <input
+                    required
+                    value={ruleValue}
+                    onChange={(e) => setRuleValue(e.target.value)}
+                    placeholder="邮箱地址或 @域名"
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  />
+                  <input
+                    value={ruleNote}
+                    onChange={(e) => setRuleNote(e.target.value)}
+                    placeholder="备注（如：导师 / 广告）"
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={createRuleMut.isPending}>
+                    添加规则
+                  </Button>
+                </div>
+              </form>
+
+              {/* Existing Rules */}
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-zinc-500">已配置名单 ({rules.length})</div>
+                {rules.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-200 py-6 text-center text-xs text-zinc-400">
+                    暂无自定义 VIP 或屏蔽规则（也可以在任意邮件原文抽屉中一键添加）
+                  </div>
+                ) : (
+                  rules.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between rounded-xl border border-zinc-200 px-3.5 py-2"
+                    >
+                      <div className="flex items-center gap-2 text-xs">
+                        <Badge variant={r.rule_type === "vip" ? "success" : "secondary"}>
+                          {r.rule_type === "vip" ? "VIP" : "屏蔽"}
+                        </Badge>
+                        <span className="font-medium text-zinc-900">{r.match_value}</span>
+                        {r.note && <span className="text-zinc-400">· {r.note}</span>}
+                      </div>
+                      <Button
+                        variant="destructive"
+                        size="icon"
+                        onClick={() => deleteRuleMut.mutate(r.id)}
+                        title="删除规则"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </TabsContent>
         </Tabs>
       </DialogContent>

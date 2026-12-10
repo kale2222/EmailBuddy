@@ -13,6 +13,7 @@
 - 简洁版产品方案（含 Mermaid 流程图）：[docs/PRD_BRIEF.md](docs/PRD_BRIEF.md)
 - 完整版 PRD（工程与 AI PM 指标）：[docs/PRD.md](docs/PRD.md)
 - 竞品分析报告（商业 + 开源）：[docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)
+- AI 评测报告与 Prompt 迭代日志：[docs/EVALS.md](docs/EVALS.md)
 - 路线图与灵感收集箱：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 协作规范与开发约束：[AGENTS.md](AGENTS.md)
 

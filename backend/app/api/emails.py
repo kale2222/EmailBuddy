@@ -58,6 +58,11 @@ def get_feedback_summary() -> dict:
     return feedback_repo.summary()
 
 
+@router.get("/stats/triage")
+def get_triage_stats() -> dict:
+    return email_repo.get_triage_stats()
+
+
 @router.get("/jobs/latest")
 def get_latest_job() -> dict:
     return {"job": job_manager.get_latest()}

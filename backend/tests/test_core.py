@@ -17,9 +17,11 @@ from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.feedback_repo import FeedbackRepository
 from app.db.repositories.job_repo import SyncJobRepository
+from app.db.repositories.rule_repo import RuleRepository
 from app.main import app
 from app.providers.base import RawEmail
 from app.providers.imap_provider import html_to_clean_text, make_snippet
+from app.services.rule_engine import evaluate_local_rules
 
 
 def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
@@ -35,7 +37,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3, 4]
+    assert applied_first == [1, 2, 3, 4, 5]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -44,11 +46,13 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3, 4]
+        assert versions == [1, 2, 3, 4, 5]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
         assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments"} <= email_cols
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
         assert "synced_days" in acc_cols
+        analysis_cols = {r["name"] for r in conn.execute("PRAGMA table_info(email_analyses)").fetchall()}
+        assert {"triage_source", "noise_type", "relevance_score"} <= analysis_cols
 
 
 def test_repositories_time_filter_feedback_and_briefings(tmp_path: Path) -> None:
@@ -232,11 +236,88 @@ def test_html_clean_and_snippet() -> None:
     assert len(make_snippet("a " * 200, max_len=50)) == 50
 
 
-def test_v02_api_endpoints() -> None:
+def test_hybrid_rule_engine_and_edu_guard(tmp_path: Path) -> None:
+    test_db = Database(db_path=tmp_path / "rules.db")
+    test_db.init()
+    rule_repo = RuleRepository(test_db)
+
+    vip = rule_repo.upsert(rule_type="vip", match_value="advisor@sustech.edu.cn", note="导师")
+    blk = rule_repo.upsert(rule_type="block", match_value="@spam-shop.com", note="广告")
+    rules = rule_repo.list_all()
+    assert len(rules) == 2
+
+    # VIP direct hit (0 token)
+    hit_vip = evaluate_local_rules(
+        sender_email="advisor@sustech.edu.cn",
+        sender_name="张老师",
+        subject="组会时间确认",
+        body_text="明天下午三点见",
+        list_unsubscribe="",
+        rules=rules,
+    )
+    assert hit_vip is not None
+    assert hit_vip.category == "action_required"
+    assert hit_vip.triage_source == "rule_vip"
+
+    # Block domain hit (0 token)
+    hit_blk = evaluate_local_rules(
+        sender_email="deals@spam-shop.com",
+        sender_name="Shop",
+        subject="限时折扣",
+        body_text="全场 1 折",
+        list_unsubscribe="",
+        rules=rules,
+    )
+    assert hit_blk is not None
+    assert hit_blk.category == "noise"
+    assert hit_blk.triage_source == "rule_block"
+
+    # OTP code hit (0 token)
+    hit_otp = evaluate_local_rules(
+        sender_email="noreply@github.com",
+        sender_name="GitHub",
+        subject="[GitHub] Please verify your device",
+        body_text="Your verification code is 482910.",
+        list_unsubscribe="",
+        rules=rules,
+    )
+    assert hit_otp is not None
+    assert hit_otp.triage_source == "rule_otp"
+    assert hit_otp.noise_type == "otp"
+
+    # High-recall guard: .edu.cn campus announcement with List-Unsubscribe MUST NOT be auto-blocked
+    edu_keep = evaluate_local_rules(
+        sender_email="seminar@sustech.edu.cn",
+        sender_name="南科大计算机系",
+        subject="本周 AI 前沿讲座推广通知",
+        body_text="欢迎参加周四下午图书馆讲座",
+        list_unsubscribe="<mailto:unsub@sustech.edu.cn>",
+        rules=rules,
+    )
+    assert edu_keep is None
+
+    # Non-edu promotional newsletter with List-Unsubscribe IS intercepted (0 token)
+    hit_unsub = evaluate_local_rules(
+        sender_email="promo@cloud-vendor.com",
+        sender_name="某云厂商",
+        subject="双十二限时秒杀 1 折起",
+        body_text="点击领取优惠券",
+        list_unsubscribe="<mailto:unsub@cloud-vendor.com>",
+        rules=rules,
+    )
+    assert hit_unsub is not None
+    assert hit_unsub.triage_source == "rule_unsub"
+    assert hit_unsub.noise_type == "promo"
+
+    assert rule_repo.delete(vip["id"]) is True
+    assert rule_repo.delete(blk["id"]) is True
+
+
+def test_v03_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "0.2.0"
+        assert r_health.json()["version"] == "0.3.0"
 
         r_settings = client.get("/api/settings")
         assert r_settings.status_code == 200
@@ -250,3 +331,11 @@ def test_v02_api_endpoints() -> None:
         r_fb = client.get("/api/emails/feedback/summary")
         assert r_fb.status_code == 200
         assert "total_corrections" in r_fb.json()
+
+        r_rules = client.get("/api/rules")
+        assert r_rules.status_code == 200
+        assert "rules" in r_rules.json()
+
+        r_stats = client.get("/api/emails/stats/triage")
+        assert r_stats.status_code == 200
+        assert "interception_rate_pct" in r_stats.json()

@@ -7,7 +7,10 @@ import type {
   EmailItem,
   FeedbackSummary,
   ImapPreset,
+  RuleItem,
+  RuleType,
   SyncJob,
+  TriageStats,
 } from "../types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -90,6 +93,16 @@ export const api = {
       body: JSON.stringify({ category, note }),
     }),
   getFeedbackSummary: () => request<FeedbackSummary>("/api/emails/feedback/summary"),
+  getTriageStats: () => request<TriageStats>("/api/emails/stats/triage"),
+
+  // Rules (VIP / Block)
+  listRules: () => request<{ rules: RuleItem[] }>("/api/rules"),
+  createRule: (payload: { rule_type: RuleType; match_value: string; note?: string; apply_existing?: boolean }) =>
+    request<{ rule: RuleItem; updated_emails: number }>("/api/rules", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteRule: (id: number) => request<{ ok: boolean }>(`/api/rules/${id}`, { method: "DELETE" }),
 
   // Briefings
   getBriefing: (scope: BriefingScope, accountId: number | null) => {

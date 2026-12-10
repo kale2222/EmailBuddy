@@ -14,8 +14,10 @@ from app.db.database import Database, db
 from app.db.repositories.account_repo import AccountRepository
 from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.rule_repo import RuleRepository
 from app.db.repositories.settings_repo import SettingsRepository
 from app.providers.imap_provider import IMAPProvider
+from app.services.rule_engine import evaluate_local_rules
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 
@@ -161,7 +163,74 @@ def analyze_pending_emails(
 ) -> tuple[int, int, str | None]:
     settings = SettingsRepository(database).get_all()
     email_repo = EmailRepository(database)
+    rules = RuleRepository(database).list_all()
 
+    items = email_repo.list_for_analysis(
+        include_failed=include_failed, force_all=force_all, days=days, limit=limit
+    )
+    if not items:
+        return 0, 0, None
+
+    total_items = len(items)
+    if on_progress:
+        on_progress(
+            {
+                "phase": "analyzing",
+                "total_to_analyze": total_items,
+                "analyzed_ok": 0,
+                "analyzed_failed": 0,
+            }
+        )
+
+    # Stage 1: Deterministic 0-token local rule engine (VIP / Block / OTP / Non-edu Unsub promo)
+    ok_count = 0
+    fail_count = 0
+    llm_items: list[dict[str, Any]] = []
+
+    for item in items:
+        rule_hit = evaluate_local_rules(
+            sender_email=item.get("sender_email", ""),
+            sender_name=item.get("sender_name", ""),
+            subject=item.get("subject", ""),
+            body_text=item.get("body_text", ""),
+            list_unsubscribe=item.get("list_unsubscribe", ""),
+            rules=rules,
+        )
+        if rule_hit is not None:
+            email_repo.upsert_analysis(
+                email_id=item["id"],
+                category=rule_hit.category,
+                summary=rule_hit.summary,
+                reason=rule_hit.reason,
+                event_time=None,
+                event_end_at=None,
+                event_location=None,
+                tags=rule_hit.tags,
+                model_used="local-rule",
+                prompt_version="rule-v0.3",
+                token_usage={},
+                triage_source=rule_hit.triage_source,
+                noise_type=rule_hit.noise_type,
+                relevance_score=rule_hit.relevance_score,
+            )
+            ok_count += 1
+        else:
+            llm_items.append(item)
+
+    if on_progress and ok_count > 0:
+        on_progress(
+            {
+                "phase": "analyzing",
+                "total_to_analyze": total_items,
+                "analyzed_ok": ok_count,
+                "analyzed_failed": fail_count,
+            }
+        )
+
+    if not llm_items:
+        return ok_count, fail_count, None
+
+    # Stage 2: LLM structured triage for remaining non-trivial emails
     base_url = settings.get("ai_base_url", "").strip()
     model = settings.get("ai_model", "").strip()
     encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
@@ -170,30 +239,13 @@ def analyze_pending_emails(
     api_key = get_cipher().decrypt(encrypted_key) if encrypted_key else ""
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
     if not base_url or not model or (not api_key and not is_local_ollama):
-        reason = "尚未配置 AI API Key 或模型地址，已跳过 AI 分析（仍可查看原邮件）"
+        reason = "尚未配置 AI API Key 或模型地址，仅完成了本地规则分流"
         if on_progress:
             on_progress({"ai_skipped_reason": reason})
-        return 0, 0, reason
+        return ok_count, fail_count, reason
 
     # Adaptive concurrency: 16 workers for cloud APIs (DeepSeek/OpenAI/Qwen), 2 for local Ollama.
     effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 16)
-    items = email_repo.list_for_analysis(
-        include_failed=include_failed, force_all=force_all, days=days, limit=limit
-    )
-
-    if not items:
-        return 0, 0, None
-
-    if on_progress:
-        on_progress(
-            {
-                "phase": "analyzing",
-                "total_to_analyze": len(items),
-                "analyzed_ok": 0,
-                "analyzed_failed": 0,
-            }
-        )
-
     analyzer = EmailAnalyzer(base_url=base_url, api_key=api_key, model=model)
 
     def _run_one(item: dict[str, Any]) -> tuple[int, Any, dict[str, Any] | None, str | None]:
@@ -215,11 +267,8 @@ def analyze_pending_emails(
         except Exception as exc:
             return item["id"], None, None, str(exc)[:300]
 
-    ok_count = 0
-    fail_count = 0
-
-    with ThreadPoolExecutor(max_workers=max(1, min(effective_workers, len(items)))) as pool:
-        futures = [pool.submit(_run_one, item) for item in items]
+    with ThreadPoolExecutor(max_workers=max(1, min(effective_workers, len(llm_items)))) as pool:
+        futures = [pool.submit(_run_one, item) for item in llm_items]
         for fut in as_completed(futures):
             email_id, analysis, usage, err = fut.result()
             if analysis is not None and err is None:
@@ -235,6 +284,9 @@ def analyze_pending_emails(
                     model_used=model,
                     prompt_version=PROMPT_VERSION,
                     token_usage=usage or {},
+                    triage_source="llm",
+                    noise_type=analysis.noise_type if analysis.category == "noise" else None,
+                    relevance_score=analysis.relevance_score,
                 )
                 ok_count += 1
             else:
@@ -245,7 +297,7 @@ def analyze_pending_emails(
                 on_progress(
                     {
                         "phase": "analyzing",
-                        "total_to_analyze": len(items),
+                        "total_to_analyze": total_items,
                         "analyzed_ok": ok_count,
                         "analyzed_failed": fail_count,
                     }

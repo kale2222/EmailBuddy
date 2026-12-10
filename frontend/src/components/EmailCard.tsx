@@ -102,6 +102,18 @@ export function EmailCard({
           {/* Pills & Reason */}
           {analysis && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {analysis.category === "event_opportunity" &&
+                (analysis.relevance_score ?? 3) >= 4 &&
+                !isExpired && (
+                  <span className="inline-flex items-center rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700 ring-1 ring-inset ring-violet-200/80">
+                    高相关
+                  </span>
+                )}
+              {analysis.triage_source?.startsWith("rule_") && (
+                <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200/80">
+                  0 Token 规则
+                </span>
+              )}
               {isExpiredUnhandledAction && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11.5px] font-medium text-orange-700 ring-1 ring-inset ring-orange-200/80">
                   <AlertTriangle className="h-3 w-3" />

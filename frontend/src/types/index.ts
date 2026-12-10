@@ -1,4 +1,6 @@
 export type EmailCategory = "action_required" | "event_opportunity" | "fyi" | "noise";
+export type NoiseType = "otp" | "promo" | "subscription" | "system";
+export type RuleType = "vip" | "block";
 export type BriefingScope = "today" | "week";
 export type TimeWindow = 1 | 7 | null;
 
@@ -9,8 +11,34 @@ export interface EmailAnalysis {
   event_time: string | null;
   event_end_at: string | null;
   event_location: string | null;
+  triage_source?: string;
+  noise_type?: NoiseType | null;
+  relevance_score?: number;
   tags: string[];
   model_used: string;
+}
+
+export interface RuleItem {
+  id: number;
+  rule_type: RuleType;
+  match_value: string;
+  note: string;
+  created_at: string;
+}
+
+export interface TriageStats {
+  total_analyzed: number;
+  llm_count: number;
+  rule_intercepted_count: number;
+  manual_count: number;
+  interception_rate_pct: number;
+  rule_breakdown: Record<string, number>;
+  noise_clusters: Record<string, number>;
+  total_llm_tokens: number;
+  avg_tokens_per_llm_email: number;
+  estimated_saved_tokens: number;
+  estimated_cost_rmb: number;
+  estimated_saved_rmb: number;
 }
 
 export interface EmailItem {

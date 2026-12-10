@@ -16,7 +16,7 @@ from openai import OpenAI
 
 from app.agent.schemas import EmailAnalysisResult
 
-PROMPT_VERSION = "v0.2-range-aware"
+PROMPT_VERSION = "v0.3-hybrid-scored"
 MAX_BODY_CHARS = 3600
 WEEKDAYS_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -28,7 +28,7 @@ SYSTEM_PROMPT = """你是 EmailBuddy，用户的个人 AI 邮件分流伙伴。
 3. "fyi"（值得了解）：课程资料更新、导师/学院常规群发通知、账单提醒、重要系统变更等无需立即行动但值得知晓的信息。
 4. "noise"（已过滤噪音）：一次性验证码、商业营销广告、促销推广、无实质内容的平台自动提醒或订阅推送。
 
-【核心原则 — 高召回 + 精确时间】
+【核心原则 — 高召回 + 精确时间 + 偏好相关度】
 - 漏判重要邮件的代价远高于误报噪音。若邮件可能与导师、面试、教务、考试、补助、截止日期或校园重要活动相关，宁可归入 action_required 或 event_opportunity，绝不要误判为 noise。
 - 即使面试/截止时间或活动时间已经过去，也请保持其真实语义分类（如 action_required / event_opportunity），不要仅仅因为已过期就归入 noise；系统会根据你提取的 event_end_at 自动做过期提醒与降权。
 - 结合邮件的「发送时间」和「当前时间」推算相对日期（如“明天下午2点”“本周五前”），给出精确的 ISO-8601 时间戳 event_end_at：
@@ -36,6 +36,8 @@ SYSTEM_PROMPT = """你是 EmailBuddy，用户的个人 AI 邮件分流伙伴。
   - 若为跨天日期区间（如“12月21日至25日”），取结束日期的 23:59:59+08:00（即 2026-12-25T23:59:59+08:00），以便窗口期结束后自动过期；
   - 若仅有单一日期（如“12月12日前”），取当天 23:59:59+08:00；
   - 绝不编造原文中不存在的时间，没有明确日期则填 null。
+- relevance_score（1~5 整数）：衡量该邮件与用户关注偏好的匹配程度（5=高度匹配必看，如 AI/计算机/求职/导师/直接相关 DDL；3=一般校园群发活动或普通通知；1=噪音或明显无关院系活动）。
+- noise_type：仅当 category 为 "noise" 时填写 "otp"（验证码）| "promo"（广告推广）| "subscription"（自动订阅）| "system"（系统通知）；非 noise 填 null。
 - 仅输出合法 JSON 对象，不要包含任何 Markdown 代码块或额外解释。
 
 JSON 字段要求：
@@ -46,6 +48,8 @@ JSON 字段要求：
   "event_time": "给人看的简明活动时间或截止日期（如 12月9日 14:00），无则为 null",
   "event_end_at": "ISO-8601 精确时间戳（如 2026-12-09T14:00:00+08:00），无明确日期则为 null",
   "event_location": "提取出的地点或系统名称，无则为 null",
+  "relevance_score": 4,
+  "noise_type": null,
   "tags": ["1到3个简短中文标签"]
 }"""
 

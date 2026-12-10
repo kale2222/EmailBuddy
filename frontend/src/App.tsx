@@ -9,14 +9,15 @@ import { Button } from "./components/ui/button";
 import {
   useAccounts,
   useCorrectCategory,
+  useCreateRule,
   useEmailDetail,
   useEmails,
   useSettings,
   useSyncJobController,
   useUpdateEmailState,
 } from "./hooks/useEmailBuddy";
-import type { EmailCategory, EmailItem, TimeWindow } from "./types";
-import { getTimeStatus, sortEmailsByTimeliness } from "./utils/timeStatus";
+import type { EmailCategory, EmailItem, RuleType, TimeWindow } from "./types";
+import { getTimeStatus, sortEmailsByTimeliness, sortEventsByRelevance } from "./utils/timeStatus";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string; dot: string }> = [
   { key: "action_required", title: "待办与截止", subtitle: "需要回复、提交材料或有明确 DDL", dot: "bg-red-500" },
@@ -47,7 +48,7 @@ export default function App() {
 
   const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"accounts" | "ai">("accounts");
+  const [settingsTab, setSettingsTab] = useState<"accounts" | "ai" | "rules">("accounts");
 
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: settings = null } = useSettings();
@@ -60,6 +61,7 @@ export default function App() {
 
   const updateState = useUpdateEmailState();
   const correctCategory = useCorrectCategory();
+  const createRule = useCreateRule();
   const { activeJob, isRunning, banner, setBanner, startSync, startReanalyze } =
     useSyncJobController();
 
@@ -122,9 +124,22 @@ export default function App() {
           ? "已过滤噪音"
           : SECTION_META.find((s) => s.key === activeView)?.title || "邮件列表";
 
-  function openSettings(tab: "accounts" | "ai" = "accounts") {
+  function openSettings(tab: "accounts" | "ai" | "rules" = "accounts") {
     setSettingsTab(tab);
     setSettingsOpen(true);
+  }
+
+  function handleQuickSenderRule(senderEmail: string, ruleType: RuleType, note?: string) {
+    createRule.mutate(
+      { rule_type: ruleType, match_value: senderEmail, note },
+      {
+        onSuccess: (res) => {
+          setBanner(
+            `已将 ${senderEmail} 设为${ruleType === "vip" ? " VIP 发件人" : "屏蔽发件人"}（同步更新 ${res.updated_emails} 封已有邮件）`
+          );
+        },
+      }
+    );
   }
 
   function handleToggleHandled(item: EmailItem) {
@@ -302,13 +317,16 @@ export default function App() {
                   <div className="space-y-7">
                     {SECTION_META.map((sec) => {
                       const rawList = emails.filter((e) => e.analysis?.category === sec.key);
-                      const list = sortEmailsByTimeliness(rawList);
                       const isEvents = sec.key === "event_opportunity";
                       const activeList = isEvents
-                        ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
-                        : list;
+                        ? sortEventsByRelevance(
+                            rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
+                          )
+                        : sortEmailsByTimeliness(rawList);
                       const expiredEvents = isEvents
-                        ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+                        ? sortEmailsByTimeliness(
+                            rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+                          )
                         : [];
 
                       return (
@@ -398,40 +416,63 @@ export default function App() {
                       </section>
                     )}
 
-                    {/* Collapsible Noise Section */}
-                    <section>
-                      <button
-                        onClick={() => setNoiseExpanded((v) => !v)}
-                        className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-600 transition hover:bg-zinc-100/70"
-                      >
-                        <span className="flex items-center gap-2">
-                          {noiseExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
+                    {/* Transparent Auditable Noise Queue */}
+                    {(() => {
+                      const noiseEmails = emails.filter((e) => e.analysis?.category === "noise");
+                      const clusterMap: Record<string, number> = { otp: 0, promo: 0, subscription: 0, system: 0 };
+                      noiseEmails.forEach((e) => {
+                        const nt = e.analysis?.noise_type || "system";
+                        clusterMap[nt] = (clusterMap[nt] || 0) + 1;
+                      });
+                      const clusterLabels = [
+                        clusterMap.promo > 0 ? `广告推广 ${clusterMap.promo}` : null,
+                        clusterMap.otp > 0 ? `验证码 ${clusterMap.otp}` : null,
+                        clusterMap.subscription > 0 ? `自动订阅 ${clusterMap.subscription}` : null,
+                        clusterMap.system > 0 ? `系统通知 ${clusterMap.system}` : null,
+                      ].filter(Boolean);
+
+                      return (
+                        <section>
+                          <button
+                            onClick={() => setNoiseExpanded((v) => !v)}
+                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-600 transition hover:bg-zinc-100/70"
+                          >
+                            <span className="flex flex-wrap items-center gap-2">
+                              {noiseExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                              <strong className="font-medium text-zinc-800">
+                                已过滤噪音（{noiseEmails.length} 封）
+                              </strong>
+                              {clusterLabels.length > 0 ? (
+                                <span className="text-zinc-500">· {clusterLabels.join(" · ")}</span>
+                              ) : (
+                                <span className="text-zinc-400">默认折叠，可随时核查并一键捞回</span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-zinc-400">
+                              {noiseExpanded ? "收起" : "3 秒扫标题"}
+                            </span>
+                          </button>
+                          {noiseExpanded && (
+                            <div className="mt-2 space-y-2">
+                              {noiseEmails.map((e) => (
+                                <EmailCard
+                                  key={e.id}
+                                  email={e}
+                                  onOpen={(item) => setSelectedEmailId(item.id)}
+                                  onToggleHandled={handleToggleHandled}
+                                  onToggleStarred={handleToggleStarred}
+                                  onCorrectCategory={handleCorrectCategory}
+                                />
+                              ))}
+                            </div>
                           )}
-                          <strong className="font-medium text-zinc-800">已过滤噪音（{counts.noise} 封）</strong>
-                          <span className="text-zinc-400">验证码、推广广告与自动订阅，默认折叠，可随时核查并一键纠偏</span>
-                        </span>
-                        <span className="text-zinc-400">{noiseExpanded ? "收起" : "展开"}</span>
-                      </button>
-                      {noiseExpanded && (
-                        <div className="mt-2 space-y-2">
-                          {emails
-                            .filter((e) => e.analysis?.category === "noise")
-                            .map((e) => (
-                              <EmailCard
-                                key={e.id}
-                                email={e}
-                                onOpen={(item) => setSelectedEmailId(item.id)}
-                                onToggleHandled={handleToggleHandled}
-                                onToggleStarred={handleToggleStarred}
-                                onCorrectCategory={handleCorrectCategory}
-                              />
-                            ))}
-                        </div>
-                      )}
-                    </section>
+                        </section>
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -466,6 +507,7 @@ export default function App() {
         onToggleHandled={handleToggleHandled}
         onToggleStarred={handleToggleStarred}
         onCorrectCategory={handleCorrectCategory}
+        onQuickSenderRule={handleQuickSenderRule}
       />
 
       <SettingsModal

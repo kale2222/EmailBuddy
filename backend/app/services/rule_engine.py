@@ -1,0 +1,130 @@
+"""Stage-1 deterministic local rule engine (0-token fast path for Hybrid Triage).
+
+High-recall principle:
+- Never auto-block university (.edu.cn / .edu) emails via generic newsletter/unsubscribe heuristics.
+- Never auto-block emails containing high-stakes academic/interview/deadline keywords.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+HIGH_STAKES_GUARD_RE = re.compile(
+    r"(面试|笔试|offer|录用|答辩|开题|论文|作业|考试|成绩|奖学金|补助|截止|ddl|deadline|导师|教授|讲座|黑客松|竞赛)",
+    re.IGNORECASE,
+)
+
+OTP_RE = re.compile(
+    r"(验证码|校验码|动态码|安全码|登录确认|verification\s*code|verify\s*your\s*(device|email|account)|one[-\s]?time\s*(code|password)|\botp\b|security\s*code)",
+    re.IGNORECASE,
+)
+
+PROMO_RE = re.compile(
+    r"(限时|秒杀|折扣|优惠券|满减|狂欢|特惠|立减|双十一|双十二|大促|推广|促销|免费领|sale|discount|promo|unsubscribe|newsletter|weekly\s+digest)",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class RuleMatchResult:
+    category: str
+    summary: str
+    reason: str
+    triage_source: str
+    noise_type: str | None
+    relevance_score: int
+    tags: list[str]
+
+
+def _matches_sender(sender_email: str, match_value: str) -> bool:
+    sender = (sender_email or "").strip().lower()
+    target = (match_value or "").strip().lower()
+    if not sender or not target:
+        return False
+    if target.startswith("@"):
+        return sender.endswith(target)
+    return sender == target or sender.endswith(f"@{target}")
+
+
+def evaluate_local_rules(
+    *,
+    sender_email: str,
+    sender_name: str,
+    subject: str,
+    body_text: str,
+    list_unsubscribe: str,
+    rules: list[dict[str, Any]],
+) -> RuleMatchResult | None:
+    """Return a deterministic triage decision (0 LLM tokens), or None to fall through to LLM."""
+    sender_lower = (sender_email or "").strip().lower()
+    subj = (subject or "").strip()
+    body = (body_text or "").strip()
+    combined = f"{subj}\n{body[:1200]}"
+
+    # 1. Explicit VIP sender/domain rules always win
+    for r in rules:
+        if r["rule_type"] == "vip" and _matches_sender(sender_lower, r["match_value"]):
+            note = f"（{r['note']}）" if r.get("note") else ""
+            return RuleMatchResult(
+                category="action_required",
+                summary=subj[:90] or f"来自 VIP 发件人 {sender_name or sender_email} 的邮件",
+                reason=f"命中 VIP 名单{note}（0 Token 直通）",
+                triage_source="rule_vip",
+                noise_type=None,
+                relevance_score=5,
+                tags=["VIP发件人"],
+            )
+
+    # 2. Explicit Blocked sender/domain rules
+    for r in rules:
+        if r["rule_type"] == "block" and _matches_sender(sender_lower, r["match_value"]):
+            note = f"（{r['note']}）" if r.get("note") else ""
+            return RuleMatchResult(
+                category="noise",
+                summary=subj[:90] or f"已屏蔽发件人 {sender_name or sender_email}",
+                reason=f"命中屏蔽名单{note}（0 Token 拦截）",
+                triage_source="rule_block",
+                noise_type="promo",
+                relevance_score=1,
+                tags=["已屏蔽"],
+            )
+
+    # High-recall safety guard: if high-stakes keywords appear, let LLM judge carefully.
+    has_high_stakes = bool(HIGH_STAKES_GUARD_RE.search(combined))
+
+    # 3. Obvious one-time verification code / OTP emails
+    if not has_high_stakes and len(body) <= 1500 and OTP_RE.search(combined):
+        return RuleMatchResult(
+            category="noise",
+            summary=f"一次性验证码/登录验证通知：{subj[:50]}",
+            reason="本地规则识别为验证码（0 Token 拦截）",
+            triage_source="rule_otp",
+            noise_type="otp",
+            relevance_score=1,
+            tags=["验证码"],
+        )
+
+    # 4. Non-university bulk marketing/newsletter with List-Unsubscribe header + promo signal
+    is_edu_sender = sender_lower.endswith(".edu.cn") or sender_lower.endswith(".edu")
+    if (
+        not is_edu_sender
+        and not has_high_stakes
+        and bool((list_unsubscribe or "").strip())
+        and PROMO_RE.search(combined)
+    ):
+        is_promo = bool(re.search(r"(秒杀|折扣|优惠|满减|促销|大促|推广|sale|promo|discount)", combined, re.IGNORECASE))
+        noise_type = "promo" if is_promo else "subscription"
+        label = "广告推广" if is_promo else "自动订阅"
+        return RuleMatchResult(
+            category="noise",
+            summary=subj[:85] or f"{label}邮件",
+            reason=f"含退订头且命中{label}特征（0 Token 拦截）",
+            triage_source="rule_unsub",
+            noise_type=noise_type,
+            relevance_score=1,
+            tags=[label],
+        )
+
+    return None

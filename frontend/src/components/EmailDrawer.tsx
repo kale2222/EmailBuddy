@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import DOMPurify from "dompurify";
-import { AlertTriangle, Check, Clock, MapPin, Paperclip, Sparkles, Star, X } from "lucide-react";
-import type { EmailCategory, EmailItem } from "../types";
+import { AlertTriangle, Ban, Check, Clock, MapPin, Paperclip, ShieldPlus, Sparkles, Star, X } from "lucide-react";
+import type { EmailCategory, EmailItem, RuleType } from "../types";
 import { getTimeStatus } from "../utils/timeStatus";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -14,6 +14,7 @@ interface EmailDrawerProps {
   onToggleHandled: (email: EmailItem) => void;
   onToggleStarred: (email: EmailItem) => void;
   onCorrectCategory: (email: EmailItem, category: EmailCategory) => void;
+  onQuickSenderRule: (senderEmail: string, ruleType: RuleType, note?: string) => void;
 }
 
 const CATEGORY_PILLS: Array<{ key: EmailCategory; label: string }> = [
@@ -37,6 +38,7 @@ export function EmailDrawer({
   onToggleHandled,
   onToggleStarred,
   onCorrectCategory,
+  onQuickSenderRule,
 }: EmailDrawerProps) {
   const [viewMode, setViewMode] = useState<"html" | "text">("html");
 
@@ -126,25 +128,51 @@ export function EmailDrawer({
                     </div>
                   )}
 
-                  {/* 1-click category correction bar */}
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-200/80 pt-2.5">
-                    <span className="mr-1 text-[11px] text-zinc-400">纠偏分类：</span>
-                    {CATEGORY_PILLS.map((cat) => {
-                      const active = email.analysis?.category === cat.key;
-                      return (
+                  {/* 1-click category correction + VIP/Block sender rules */}
+                  <div className="mt-3 space-y-2 border-t border-zinc-200/80 pt-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] text-zinc-400">纠偏分类：</span>
+                      {CATEGORY_PILLS.map((cat) => {
+                        const active = email.analysis?.category === cat.key;
+                        return (
+                          <button
+                            key={cat.key}
+                            onClick={() => !active && onCorrectCategory(email, cat.key)}
+                            className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] transition ${
+                              active
+                                ? "bg-zinc-900 font-medium text-white"
+                                : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {email.sender_email && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-[11px] text-zinc-400">发件人规则：</span>
                         <button
-                          key={cat.key}
-                          onClick={() => !active && onCorrectCategory(email, cat.key)}
-                          className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] transition ${
-                            active
-                              ? "bg-zinc-900 font-medium text-white"
-                              : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
-                          }`}
+                          onClick={() =>
+                            onQuickSenderRule(email.sender_email, "vip", email.sender_name || "")
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-100"
                         >
-                          {cat.label}
+                          <ShieldPlus className="h-3 w-3" />
+                          设为 VIP（以后直进待办）
                         </button>
-                      );
-                    })}
+                        <button
+                          onClick={() =>
+                            onQuickSenderRule(email.sender_email, "block", email.sender_name || "")
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                        >
+                          <Ban className="h-3 w-3" />
+                          屏蔽发件人（0 Token 拦截）
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
