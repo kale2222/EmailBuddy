@@ -5,11 +5,13 @@ import {
   ChevronDown,
   ChevronRight,
   MailPlus,
+  MessageSquareText,
   RotateCcw,
   Search,
   X,
 } from "lucide-react";
 import { api } from "./api/client";
+import { AgentDrawer } from "./components/AgentDrawer";
 import { BriefingCard } from "./components/BriefingCard";
 import { EmailCard } from "./components/EmailCard";
 import { EmailDrawer } from "./components/EmailDrawer";
@@ -88,6 +90,9 @@ export default function App() {
 
   const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
   const [focusedEmailId, setFocusedEmailId] = useState<number | null>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentContextEmail, setAgentContextEmail] = useState<EmailItem | null>(null);
+  const [agentPendingPrompt, setAgentPendingPrompt] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"accounts" | "ai" | "rules">("accounts");
 
@@ -294,9 +299,14 @@ export default function App() {
     updateState.mutate({ id: item.id, is_starred: !item.is_starred });
   }
 
-  // Keyboard shortcuts: "/" search, "r" sync, "j"/"k" navigate, "Enter" open, "e" handled, "s" star, "Esc" dismiss
+  // Keyboard shortcuts: "⌘K/Ctrl+K" agent, "/" search, "r" sync, "j"/"k" navigate, "Enter" open, "e" handled, "s" star, "Esc" dismiss
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setAgentOpen((v) => !v);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -313,7 +323,7 @@ export default function App() {
         return;
       }
 
-      if (isTyping || settingsOpen) return;
+      if (isTyping || settingsOpen || agentOpen) return;
 
       if (e.key === "/") {
         e.preventDefault();
@@ -370,6 +380,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     settingsOpen,
+    agentOpen,
     isRunning,
     accounts.length,
     selectedAccountId,
@@ -932,7 +943,49 @@ export default function App() {
         onToggleStarred={handleToggleStarred}
         onCorrectCategory={handleCorrectCategory}
         onQuickSenderRule={handleQuickSenderRule}
+        onAskAgent={(item, initialPrompt) => {
+          setSelectedEmailId(null);
+          setAgentContextEmail(item);
+          setAgentPendingPrompt(initialPrompt ?? null);
+          setAgentOpen(true);
+        }}
       />
+
+      <AgentDrawer
+        open={agentOpen}
+        contextEmail={agentContextEmail}
+        pendingPrompt={agentPendingPrompt}
+        onConsumePendingPrompt={() => setAgentPendingPrompt(null)}
+        onClearContextEmail={() => setAgentContextEmail(null)}
+        onClose={() => setAgentOpen(false)}
+        onOpenEmailId={(id) => {
+          setAgentOpen(false);
+          setFocusedEmailId(id);
+          setSelectedEmailId(id);
+        }}
+      />
+
+      {/* Refined Warm Editorial Floating Trigger (Notion AI style) */}
+      {accounts.length > 0 && !agentOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setAgentContextEmail(null);
+            setAgentOpen(true);
+          }}
+          aria-label="打开邮件伙伴（快捷键 ⌘K）"
+          title="问邮件伙伴 (⌘K)"
+          className="fixed right-6 bottom-6 z-30 inline-flex cursor-pointer items-center gap-2 rounded-full border border-stone-200/90 bg-white px-4 py-2.5 text-[13px] font-medium text-[#1C1917] shadow-[0_8px_28px_rgba(28,25,23,0.10)] transition-transform duration-150 hover:-translate-y-0.5 hover:border-[#1E5643]/35 hover:bg-[#FCFBF9] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/40"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1E5643] text-white">
+            <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          <span>问伙伴</span>
+          <kbd className="hidden rounded border border-stone-200 bg-[#F5F3EE] px-1.5 py-0.5 font-sans text-[10px] text-stone-500 sm:inline">
+            ⌘K
+          </kbd>
+        </button>
+      )}
 
       <SettingsModal
         open={settingsOpen}

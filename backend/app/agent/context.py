@@ -1,0 +1,174 @@
+"""Context Engineering module for EmailBuddy v2.0 Agent.
+
+Encapsulates four core context disciplines behind a small, testable interface:
+1. Static prefix prompt assembly (optimized for DeepSeek/OpenAI Prefix Caching).
+2. Progressive-disclosure dynamic turn context (rolling summary + focused email metadata).
+3. Sliding-window + compaction history budgeting (prevents context bloat & cost creep).
+4. Deterministic zero-hallucination email citation verification.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class UserProfile:
+    name: str = ""
+    affiliation: str = ""
+    signature: str = ""
+
+    def format_block(self) -> str:
+        lines: list[str] = []
+        if self.name.strip():
+            lines.append(f"- 姓名：{self.name.strip()}")
+        if self.affiliation.strip():
+            lines.append(f"- 学校/单位与身份：{self.affiliation.strip()}")
+        if self.signature.strip():
+            lines.append(f"- 常用落款：\n{self.signature.strip()}")
+        if not lines:
+            return "（用户暂未填写个人名片；拟稿落款时可使用简洁自然的敬语，避免生硬的 [你的名字] 占位符或仅在必要时用极简提示）"
+        return "\n".join(lines)
+
+
+def build_static_system_prompt(profile: UserProfile, user_preference: str) -> str:
+    """Build a stable system prompt prefix to maximize LLM Prefix Caching hit rates."""
+    pref = (user_preference or "").strip() or "重点关注重要待办、校园活动与个人机会，过滤垃圾噪音。"
+    return f"""你是「邮件伙伴（EmailBuddy）」，用户的私人多邮箱只读阅读与拟回复助理。
+
+【核心边界与安全原则】
+- 你对用户的原邮箱**严格只读**，绝不声称已发送、删除或修改原邮箱中的任何邮件。
+- 当用户需要写回复、写跟进或写申请邮件时，必须调用 `compose_reply_draft` 工具生成结构化草稿供用户复制或通过本地邮件客户端打开，绝不假装已经发出。
+- 严禁编造任何不存在的邮件、时间、地点或 `email_id`。所有结论必须基于工具查到的真实邮件，如果库里没有查到，坦诚说明。
+
+【工具使用策略（渐进式披露）】
+1. 问“这周有什么好玩的活动 / 近期有什么待办 / 某天有没有时间冲突” → 优先调用 `list_schedule`。
+   - 注意：用户平时更喜欢学生活动/竞赛/机会，不常参加院系学术讲座，因此默认 `include_lectures=False`；只有当用户明确问“讲座 / AI 讲座 / 报告”时，才传 `include_lectures=True`。
+2. 问某个具体公司、老师、主题或跨邮箱进展（如“我投的实习进展怎么样”“之前跟 SheerID 聊了什么”） → 调用 `search_emails`（先拿紧凑列表，需要精读细节或拟回复时再对关键邮件调用 `get_email_thread`）。
+3. 当上下文已绑定「当前打开的邮件」且用户问细节或要求拟回复 → 先调用 `get_email_thread` 读完整正文与历史往返；若怀疑有跨邮箱前情或日程冲突，再顺手调 `search_emails` 或 `list_schedule` 核实，最后若需拟回复则调用 `compose_reply_draft`。
+
+【回答风格与溯源格式】
+- 语言自然、清晰、克制、像一位靠谱的私人助理，不堆砌机器味套话，不暴露工具名称或 JSON 细节。
+- 在正文中提到具体某封邮件的信息时，在句末或条目末用 `[#email_id]` 标注来源（例如 `[#42]`），系统会自动校验并渲染为可点击的原文来源标签。
+- 拟回复时先调用 `compose_reply_draft`，随后用 1~2 句简明说明草稿要点或补充提醒（如是否有时间冲突/需核实附件），不要在聊天正文里重复粘贴整封草稿。
+
+【用户个人名片】
+{profile.format_block()}
+
+【用户关注偏好】
+{pref}"""
+
+
+def build_dynamic_context_block(
+    *,
+    now_str: str,
+    current_email: dict[str, Any] | None = None,
+    rolling_summary: str = "",
+) -> str:
+    """Build per-turn dynamic context appended cleanly after the static cached prefix."""
+    parts = [f"【当前时间】{now_str}"]
+    if rolling_summary.strip():
+        parts.append(f"【更早对话要点摘要】\n{rolling_summary.strip()}")
+    if current_email:
+        a = current_email.get("analysis") or {}
+        parts.append(
+            "【用户当前正在查看的邮件（已绑定上下文）】\n"
+            f"- email_id: {current_email['id']}\n"
+            f"- 所属邮箱: {current_email.get('account_name', '')}\n"
+            f"- 主题: {current_email.get('subject', '')}\n"
+            f"- 发件人: {current_email.get('sender_name', '')} <{current_email.get('sender_email', '')}>\n"
+            f"- 时间: {current_email.get('received_at', '')}\n"
+            f"- 摘要: {a.get('summary') or current_email.get('snippet', '')}\n"
+            "（如需查看正文、历史往返或拟回复，请调用 `get_email_thread(email_id)` 读取原文细节）"
+        )
+    return "\n\n".join(parts)
+
+
+def estimate_tokens(text: str) -> int:
+    """Fast, dependency-free token estimator calibrated for mixed Chinese/English text."""
+    if not text:
+        return 0
+    cjk_chars = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    other_chars = len(text) - cjk_chars
+    return int(cjk_chars * 1.5 + other_chars * 0.35) + 1
+
+
+def select_history_window(
+    messages: list[dict[str, Any]],
+    *,
+    max_recent_messages: int = 8,
+    token_budget: int = 4500,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split conversation history into (older_to_compact, recent_to_keep) within turn & token caps."""
+    if not messages:
+        return [], []
+
+    kept: list[dict[str, Any]] = []
+    used_tokens = 0
+    for msg in reversed(messages):
+        msg_tokens = estimate_tokens(msg.get("content", ""))
+        if msg.get("draft"):
+            msg_tokens += estimate_tokens(str(msg["draft"].get("body", "")))
+        if kept and (len(kept) >= max_recent_messages or used_tokens + msg_tokens > token_budget):
+            break
+        kept.append(msg)
+        used_tokens += msg_tokens
+
+    kept.reverse()
+    split_idx = len(messages) - len(kept)
+    return messages[:split_idx], kept
+
+
+def compact_history_deterministic(existing_summary: str, older_messages: list[dict[str, Any]]) -> str:
+    """Build a bounded rolling summary without incurring an extra blocking LLM call."""
+    lines: list[str] = []
+    if existing_summary.strip():
+        lines.append(existing_summary.strip())
+    for msg in older_messages:
+        role_zh = "用户" if msg.get("role") == "user" else "助手"
+        snippet = re.sub(r"\s+", " ", (msg.get("content") or "")).strip()[:90]
+        if snippet:
+            lines.append(f"- {role_zh}：{snippet}")
+    combined = "\n".join(lines)
+    # Cap rolling summary to ~900 chars (keep newest lines)
+    if len(combined) > 900:
+        combined = "…\n" + combined[-880:]
+    return combined
+
+
+CITATION_RE = re.compile(r"\[#(\d+)\]|email_id\s*=\s*(\d+)")
+
+
+def verify_citations(
+    text: str, allowed_emails: dict[int, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Extract cited email IDs and deterministically drop any ID not backed by fetched DB rows."""
+    seen: set[int] = set()
+    verified: list[dict[str, Any]] = []
+    for m in CITATION_RE.finditer(text or ""):
+        raw_id = m.group(1) or m.group(2)
+        if not raw_id:
+            continue
+        eid = int(raw_id)
+        if eid in seen or eid not in allowed_emails:
+            continue
+        seen.add(eid)
+        src = allowed_emails[eid]
+        verified.append(
+            {
+                "email_id": eid,
+                "account_name": src.get("account_name", ""),
+                "subject": src.get("subject", ""),
+                "sender_name": src.get("sender_name", ""),
+                "received_at": src.get("received_at", ""),
+            }
+        )
+    return verified
+
+
+def clean_citation_markers(text: str) -> str:
+    """Remove raw `[#123]` markers from display text once verified citation chips are extracted."""
+    cleaned = re.sub(r"\s*\[#\d+\]", "", text or "")
+    return cleaned.strip()

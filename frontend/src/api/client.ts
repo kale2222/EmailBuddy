@@ -1,5 +1,8 @@
 import type {
   Account,
+  AgentCitation,
+  AgentMessage,
+  AgentSession,
   AppSettings,
   Briefing,
   BriefingScope,
@@ -8,6 +11,7 @@ import type {
   FeedbackSummary,
   ImapPreset,
   PendingNotificationItem,
+  ReplyDraft,
   RuleItem,
   RuleType,
   SyncJob,
@@ -78,6 +82,9 @@ export const api = {
     sync_days?: number;
     auto_sync_interval_minutes?: number;
     fold_lectures?: boolean;
+    user_profile_name?: string;
+    user_profile_affiliation?: string;
+    user_profile_signature?: string;
   }) => request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
   testAi: (payload: { ai_base_url: string; ai_api_key?: string; ai_model: string }) =>
     request<{ ok: boolean; message: string }>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(payload) }),
@@ -172,4 +179,121 @@ export const api = {
   },
   getJob: (jobId: string) => request<{ job: SyncJob }>(`/api/emails/jobs/${jobId}`),
   getLatestJob: () => request<{ job: SyncJob | null }>("/api/emails/jobs/latest"),
+
+  // v2.0 Conversational Email Agent
+  listAgentSessions: (includeEmailBound = true) =>
+    request<{ sessions: AgentSession[] }>(
+      `/api/agent/sessions?include_email_bound=${includeEmailBound ? "true" : "false"}`
+    ),
+  createAgentSession: (payload?: { title?: string; email_id?: number | null }) =>
+    request<{ session: AgentSession; messages: AgentMessage[] }>("/api/agent/sessions", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  getAgentSession: (sessionId: number) =>
+    request<{ session: AgentSession; messages: AgentMessage[] }>(`/api/agent/sessions/${sessionId}`),
+  getEmailAgentSession: (emailId: number) =>
+    request<{ session: AgentSession; messages: AgentMessage[] }>(
+      `/api/agent/sessions/by-email/${emailId}`
+    ),
+  deleteAgentSession: (sessionId: number) =>
+    request<{ ok: boolean }>(`/api/agent/sessions/${sessionId}`, { method: "DELETE" }),
 };
+
+export interface AgentStreamCallbacks {
+  onSession?: (data: { session_id: number; title: string; email_id: number | null }) => void;
+  onStatus?: (text: string) => void;
+  onDelta?: (text: string) => void;
+  onDraft?: (draft: ReplyDraft) => void;
+  onCitations?: (items: AgentCitation[]) => void;
+  onDone?: (data: {
+    message_id: number;
+    session_id: number;
+    content: string;
+    citations: AgentCitation[];
+    draft: ReplyDraft | null;
+    latency_ms: number;
+  }) => void;
+  onError?: (message: string) => void;
+}
+
+export async function streamAgentChat(
+  payload: { message: string; session_id?: number | null; email_id?: number | null },
+  callbacks: AgentStreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch("/api/agent/chat/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    const errBody = await res.json().catch(() => ({}));
+    callbacks.onError?.(errBody.detail || `对话请求失败 (${res.status})`);
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const dispatch = (eventName: string, rawData: string) => {
+    if (!rawData) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      return;
+    }
+    if (eventName === "session") {
+      callbacks.onSession?.(parsed as { session_id: number; title: string; email_id: number | null });
+    } else if (eventName === "status") {
+      callbacks.onStatus?.(String(parsed.text || ""));
+    } else if (eventName === "delta") {
+      callbacks.onDelta?.(String(parsed.text || ""));
+    } else if (eventName === "draft") {
+      callbacks.onDraft?.(parsed as unknown as ReplyDraft);
+    } else if (eventName === "citations") {
+      callbacks.onCitations?.((parsed.items as AgentCitation[]) || []);
+    } else if (eventName === "done") {
+      callbacks.onDone?.(
+        parsed as {
+          message_id: number;
+          session_id: number;
+          content: string;
+          citations: AgentCitation[];
+          draft: ReplyDraft | null;
+          latency_ms: number;
+        }
+      );
+    } else if (eventName === "error") {
+      callbacks.onError?.(String(parsed.message || "发生未知错误"));
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let sepIdx: number;
+    while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
+      const chunk = buffer.slice(0, sepIdx);
+      buffer = buffer.slice(sepIdx + 2);
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length > 0) {
+        dispatch(eventName, dataLines.join("\n"));
+      }
+    }
+  }
+}

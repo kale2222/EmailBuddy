@@ -48,7 +48,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3, 4, 5, 6, 7]
+    assert applied_first == [1, 2, 3, 4, 5, 6, 7, 8]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -57,7 +57,7 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3, 4, 5, 6, 7]
+        assert versions == [1, 2, 3, 4, 5, 6, 7, 8]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
         assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments", "thread_key", "notified_at"} <= email_cols
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
@@ -675,8 +675,13 @@ def test_v11_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "1.2.0"
+        assert r_health.json()["version"] == "2.0.0"
         assert r_health.json()["gmail_oauth"] is True
+        assert r_health.json()["agent_enabled"] is True
+
+        r_sessions = client.get("/api/agent/sessions")
+        assert r_sessions.status_code == 200
+        assert "sessions" in r_sessions.json()
 
         r_settings = client.get("/api/settings")
         assert r_settings.status_code == 200

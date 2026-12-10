@@ -121,6 +121,49 @@ export interface AppSettings {
   sync_days: number;
   auto_sync_interval_minutes: number;
   fold_lectures?: boolean;
+  user_profile_name?: string;
+  user_profile_affiliation?: string;
+  user_profile_signature?: string;
+}
+
+export type DraftTone = "formal" | "concise" | "english";
+
+export interface ReplyDraft {
+  to_email: string;
+  to_name: string;
+  subject: string;
+  body: string;
+  tone: DraftTone;
+  reply_to_email_id?: number | null;
+}
+
+export interface AgentCitation {
+  email_id: number;
+  account_name: string;
+  subject: string;
+  sender_name?: string;
+  received_at?: string;
+}
+
+export interface AgentSession {
+  id: number;
+  title: string;
+  email_id: number | null;
+  rolling_summary?: string;
+  message_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentMessage {
+  id: number;
+  session_id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations: AgentCitation[];
+  draft: ReplyDraft | null;
+  latency_ms?: number;
+  created_at: string;
 }
 
 export interface BriefingHighlight {

@@ -10,6 +10,7 @@ import {
   MapPin,
   MessagesSquare,
   Paperclip,
+  PenLine,
   ShieldPlus,
   Star,
   X,
@@ -36,6 +37,7 @@ interface EmailDrawerProps {
   onToggleStarred: (email: EmailItem) => void;
   onCorrectCategory: (email: EmailItem, category: EmailCategory) => void;
   onQuickSenderRule: (senderEmail: string, ruleType: RuleType, note?: string) => void;
+  onAskAgent?: (email: EmailItem, initialPrompt?: string) => void;
 }
 
 const CATEGORY_PILLS: Array<{ key: EmailCategory; label: string; dot: string }> = [
@@ -69,6 +71,7 @@ export function EmailDrawer({
   onToggleStarred,
   onCorrectCategory,
   onQuickSenderRule,
+  onAskAgent,
 }: EmailDrawerProps) {
   const [viewMode, setViewMode] = useState<"html" | "text">("html");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -380,6 +383,16 @@ export function EmailDrawer({
                 仅本地标记，不改动原邮箱
               </span>
               <div className="flex items-center gap-2">
+                {onAskAgent && (
+                  <Button
+                    variant="accent"
+                    onClick={() => onAskAgent(email)}
+                    title="对着这封邮件提问或一键拟回复"
+                  >
+                    <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                    问伙伴 / 拟回复
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => onToggleStarred(email)}

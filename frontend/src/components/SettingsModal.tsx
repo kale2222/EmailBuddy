@@ -76,6 +76,9 @@ export function SettingsModal({
   const [syncDays, setSyncDays] = useState(7);
   const [autoSyncMin, setAutoSyncMin] = useState(15);
   const [foldLectures, setFoldLectures] = useState(true);
+  const [profileName, setProfileName] = useState("");
+  const [profileAffiliation, setProfileAffiliation] = useState("");
+  const [profileSignature, setProfileSignature] = useState("");
   const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiSavedFlash, setAiSavedFlash] = useState(false);
 
@@ -98,6 +101,9 @@ export function SettingsModal({
       setSyncDays(settings.sync_days || 7);
       setAutoSyncMin(settings.auto_sync_interval_minutes ?? 15);
       setFoldLectures(settings.fold_lectures ?? true);
+      setProfileName(settings.user_profile_name || "");
+      setProfileAffiliation(settings.user_profile_affiliation || "");
+      setProfileSignature(settings.user_profile_signature || "");
       setAiApiKey("");
     }
   }, [settings, open]);
@@ -213,6 +219,9 @@ export function SettingsModal({
         sync_days: syncDays,
         auto_sync_interval_minutes: autoSyncMin,
         fold_lectures: foldLectures,
+        user_profile_name: profileName,
+        user_profile_affiliation: profileAffiliation,
+        user_profile_signature: profileSignature,
       });
       setAiApiKey("");
       setAiMsg({ ok: true, text: "AI 模型、同步策略与关注偏好已保存 ✓" });
@@ -694,6 +703,54 @@ export function SettingsModal({
                     </div>
                   </div>
                 </label>
+              </div>
+
+              {/* Personal Profile Card for Reply Drafting */}
+              <div className="space-y-2.5 rounded-xl border border-stone-200/90 bg-[#F5F3EE]/60 p-3.5">
+                <div>
+                  <div className="text-xs font-medium text-[#1C1917]">
+                    我的个人名片（邮件伙伴拟回复时自动填写真实落款）
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-stone-500">
+                    仅存本地 SQLite，填写后拟回复草稿将自动带上你的身份与落款，不再出现占位符。
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-stone-600">
+                      我的姓名
+                    </label>
+                    <input
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="例如：尹家欢"
+                      className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-1.5 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-stone-600">
+                      学校 / 专业或身份
+                    </label>
+                    <input
+                      value={profileAffiliation}
+                      onChange={(e) => setProfileAffiliation(e.target.value)}
+                      placeholder="例如：南方科技大学 · 计算机方向"
+                      className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-1.5 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-stone-600">
+                    常用邮件落款（可选）
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={profileSignature}
+                    onChange={(e) => setProfileSignature(e.target.value)}
+                    placeholder={"例如：\n此致\n敬礼！\n尹家欢"}
+                    className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-1.5 text-xs leading-relaxed focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
+                  />
+                </div>
               </div>
 
               <div>

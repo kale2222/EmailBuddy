@@ -276,6 +276,91 @@ def _m007_add_event_subtype_and_recompute_threads(conn: sqlite3.Connection) -> N
         conn.execute("UPDATE emails SET thread_key = ? WHERE id = ?", (tkey, r["id"]))
 
 
+def _m008_add_agent_sessions_fts_and_profile(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS agent_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL DEFAULT '新对话',
+            email_id INTEGER,
+            rolling_summary TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE SET NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_agent_sessions_updated ON agent_sessions(updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_agent_sessions_email ON agent_sessions(email_id, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS agent_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            citations_json TEXT NOT NULL DEFAULT '[]',
+            draft_json TEXT,
+            tool_calls_json TEXT NOT NULL DEFAULT '[]',
+            token_usage_json TEXT NOT NULL DEFAULT '{}',
+            latency_ms INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_agent_messages_session ON agent_messages(session_id, id ASC);
+        """
+    )
+
+    # External-content SQLite FTS5 trigram index (supports Chinese & English substrings with zero body duplication)
+    try:
+        conn.executescript(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS emails_fts USING fts5(
+                subject,
+                sender_name,
+                sender_email,
+                snippet,
+                body_text,
+                content='emails',
+                content_rowid='id',
+                tokenize='trigram'
+            );
+
+            CREATE TRIGGER IF NOT EXISTS emails_fts_ai AFTER INSERT ON emails BEGIN
+                INSERT INTO emails_fts(rowid, subject, sender_name, sender_email, snippet, body_text)
+                VALUES (new.id, new.subject, new.sender_name, new.sender_email, new.snippet, new.body_text);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS emails_fts_ad AFTER DELETE ON emails BEGIN
+                INSERT INTO emails_fts(emails_fts, rowid, subject, sender_name, sender_email, snippet, body_text)
+                VALUES ('delete', old.id, old.subject, old.sender_name, old.sender_email, old.snippet, old.body_text);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS emails_fts_au AFTER UPDATE OF subject, sender_name, sender_email, snippet, body_text ON emails BEGIN
+                INSERT INTO emails_fts(emails_fts, rowid, subject, sender_name, sender_email, snippet, body_text)
+                VALUES ('delete', old.id, old.subject, old.sender_name, old.sender_email, old.snippet, old.body_text);
+                INSERT INTO emails_fts(rowid, subject, sender_name, sender_email, snippet, body_text)
+                VALUES (new.id, new.subject, new.sender_name, new.sender_email, new.snippet, new.body_text);
+            END;
+
+            INSERT INTO emails_fts(emails_fts) VALUES('rebuild');
+            """
+        )
+    except sqlite3.OperationalError:
+        # Graceful fallback if an exotic SQLite build lacks FTS5/trigram
+        pass
+
+    now = _utc_now_iso()
+    for k, v in [
+        ("user_profile_name", ""),
+        ("user_profile_affiliation", ""),
+        ("user_profile_signature", ""),
+    ]:
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+            (k, v, now),
+        )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -284,6 +369,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (5, "add_rules_and_hybrid_triage_cols", _m005_add_rules_and_hybrid_triage_cols),
     (6, "add_threading_and_notifications", _m006_add_threading_and_notifications),
     (7, "add_event_subtype_and_recompute_threads", _m007_add_event_subtype_and_recompute_threads),
+    (8, "add_agent_sessions_fts_and_profile", _m008_add_agent_sessions_fts_and_profile),
 ]
 
 
