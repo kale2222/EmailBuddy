@@ -1,7 +1,8 @@
-"""Tests for local secret encryption, SQLite schema, and email analysis parsing."""
+"""Tests for encryption, WAL mode, versioned migrations, repositories, schemas, and API."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -10,7 +11,11 @@ from app.agent.analyzer import extract_json_object
 from app.agent.schemas import EmailAnalysisResult
 from app.db.crypto import SecretCipher
 from app.db.database import Database
+from app.db.repositories.account_repo import AccountRepository
+from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.job_repo import SyncJobRepository
 from app.main import app
+from app.providers.base import RawEmail
 from app.providers.imap_provider import html_to_clean_text, make_snippet
 
 
@@ -24,54 +29,110 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
     assert key_file.exists()
 
 
-def test_database_init_and_upsert_analysis(tmp_path: Path) -> None:
-    test_db = Database(db_path=tmp_path / "test.db")
-    test_db.init()
-    settings = test_db.get_settings()
-    assert "ai_base_url" in settings
-    assert "user_preference_prompt" in settings
+def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
+    test_db = Database(db_path=tmp_path / "wal.db")
+    applied_first = test_db.init()
+    assert applied_first == [1, 2, 3]
+
+    applied_second = test_db.init()
+    assert applied_second == []
 
     with test_db.connect() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO accounts (
-                name, email, provider_type, imap_host, imap_port,
-                use_ssl, encrypted_password, enabled, created_at
-            ) VALUES ('南科大邮箱', 's@sustech.edu.cn', 'imap', 'imap.exmail.qq.com', 993, 1, 'enc', 1, '2026-12-10T00:00:00Z')
-            """
-        )
-        acc_id = cur.lastrowid
-        ecur = conn.execute(
-            """
-            INSERT INTO emails (
-                account_id, message_uid, subject, sender_name, sender_email,
-                received_at, snippet, body_text, body_html, created_at
-            ) VALUES (?, '101', 'AI 讲座通知', '计算机系', 'cse@sustech.edu.cn',
-                      '2026-12-10T08:00:00Z', 'snippet', '正文', '', '2026-12-10T08:01:00Z')
-            """,
-            (acc_id,),
-        )
-        email_id = ecur.lastrowid
+        journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        assert str(journal).lower() == "wal"
+        versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
+        assert versions == [1, 2, 3]
+        email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
+        assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments"} <= email_cols
 
-    test_db.upsert_analysis(
+
+def test_repositories_rfc_metadata_and_sync_jobs(tmp_path: Path) -> None:
+    test_db = Database(db_path=tmp_path / "repo.db")
+    test_db.init()
+
+    acc_repo = AccountRepository(test_db)
+    email_repo = EmailRepository(test_db)
+    job_repo = SyncJobRepository(test_db)
+
+    acc = acc_repo.create(
+        name="南科大邮箱",
+        email="s@sustech.edu.cn",
+        imap_host="imap.exmail.qq.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password="enc",
+    )
+    assert acc["email_count"] == 0
+
+    inserted = email_repo.insert_batch(
+        acc["id"],
+        [
+            RawEmail(
+                uid="201",
+                message_id="<m201@sustech.edu.cn>",
+                subject="Re: AI 讲座通知",
+                sender_name="计算机系",
+                sender_email="cse@sustech.edu.cn",
+                received_at=datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc),
+                snippet="snippet",
+                body_text="正文内容",
+                body_html="",
+                in_reply_to="<m200@sustech.edu.cn>",
+                references_header="<m199@sustech.edu.cn> <m200@sustech.edu.cn>",
+                list_unsubscribe="<mailto:unsub@sustech.edu.cn>",
+                has_attachments=True,
+            )
+        ],
+    )
+    assert inserted == 1
+    # Duplicate UID must be ignored cleanly
+    assert email_repo.insert_batch(acc["id"], [
+        RawEmail(
+            uid="201",
+            message_id="<m201@sustech.edu.cn>",
+            subject="Re: AI 讲座通知",
+            sender_name="计算机系",
+            sender_email="cse@sustech.edu.cn",
+            received_at=datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc),
+            snippet="snippet",
+            body_text="正文内容",
+            body_html="",
+        )
+    ]) == 0
+
+    accounts_with_counts = acc_repo.list_all_with_counts()
+    assert accounts_with_counts[0]["email_count"] == 1
+
+    emails = email_repo.list_emails(account_id=acc["id"])
+    assert len(emails) == 1
+    assert emails[0]["has_attachments"] is True
+
+    email_id = emails[0]["id"]
+    email_repo.upsert_analysis(
         email_id=email_id,
         category="event_opportunity",
         summary="周四下午图书馆举办 AI Agent 讲座。",
         reason="匹配校园活动偏好",
         event_time="周四 14:30",
+        event_end_at="2026-12-12T14:30:00+08:00",
         event_location="琳恩图书馆",
         tags=["学术讲座", "AI"],
         model_used="deepseek-chat",
-        prompt_version="v0.1-4tier",
+        prompt_version="v0.1.1-time-aware",
         token_usage={"total_tokens": 320},
     )
+    detail = email_repo.get_detail(email_id)
+    assert detail is not None
+    assert detail["analysis_status"] == "done"
+    assert detail["analysis"]["event_end_at"] == "2026-12-12T14:30:00+08:00"
 
-    with test_db.connect() as conn:
-        row = conn.execute("SELECT analysis_status FROM emails WHERE id = ?", (email_id,)).fetchone()
-        assert row["analysis_status"] == "done"
-        arow = conn.execute("SELECT category, event_time FROM email_analyses WHERE email_id = ?", (email_id,)).fetchone()
-        assert arow["category"] == "event_opportunity"
-        assert arow["event_time"] == "周四 14:30"
+    # Durable SyncJob repository lifecycle
+    job = job_repo.create(job_id="job-test-1", job_type="sync", account_id=acc["id"])
+    assert job["status"] == "running"
+    updated = job_repo.update("job-test-1", phase="analyzing", analyzed_ok=1, total_to_analyze=1)
+    assert updated is not None
+    assert updated["phase"] == "analyzing"
+    assert job_repo.get_latest()["id"] == "job-test-1"
 
 
 def test_extract_json_and_pydantic_schema() -> None:
@@ -120,12 +181,17 @@ def test_html_clean_and_snippet() -> None:
     assert len(make_snippet("a " * 200, max_len=50)) == 50
 
 
-def test_health_and_presets_api() -> None:
+def test_health_presets_and_latest_job_api() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
+        assert r_health.json()["version"] == "0.1.5"
         assert r_health.json()["readonly_imap"] is True
 
         r_presets = client.get("/api/accounts/presets")
         assert r_presets.status_code == 200
         assert len(r_presets.json()["presets"]) >= 4
+
+        r_job = client.get("/api/emails/jobs/latest")
+        assert r_job.status_code == 200
+        assert "job" in r_job.json()

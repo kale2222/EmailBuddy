@@ -1,4 +1,4 @@
-import type { Account, AppSettings, EmailItem, ImapPreset, SyncReport } from "../types";
+import type { Account, AppSettings, EmailItem, ImapPreset, SyncJob, SyncReport } from "../types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -61,11 +61,22 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
-  syncAndAnalyze: (payload?: { account_id?: number | null; days?: number; retry_failed?: boolean }) =>
-    request<SyncReport>("/api/emails/sync", { method: "POST", body: JSON.stringify(payload || {}) }),
-  reanalyze: () =>
-    request<{ analyzed_ok: number; analyzed_failed: number; ai_skipped_reason: string | null }>(
-      "/api/emails/reanalyze",
+
+  // Async background sync jobs & progress
+  startSyncAsync: (payload?: { account_id?: number | null; days?: number; retry_failed?: boolean }) =>
+    request<{ job: SyncJob; created: boolean }>("/api/emails/sync/async", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+  startReanalyzeAsync: (forceAll: boolean = false) =>
+    request<{ job: SyncJob; created: boolean }>(
+      `/api/emails/reanalyze/async${forceAll ? "?force_all=true" : ""}`,
       { method: "POST" }
     ),
+  getJob: (jobId: string) => request<{ job: SyncJob }>(`/api/emails/jobs/${jobId}`),
+  getLatestJob: () => request<{ job: SyncJob | null }>("/api/emails/jobs/latest"),
+
+  // Legacy blocking endpoints
+  syncAndAnalyze: (payload?: { account_id?: number | null; days?: number; retry_failed?: boolean }) =>
+    request<SyncReport>("/api/emails/sync", { method: "POST", body: JSON.stringify(payload || {}) }),
 };

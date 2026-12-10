@@ -7,9 +7,10 @@ from pydantic import BaseModel
 
 from app.agent.analyzer import EmailAnalyzer
 from app.db.crypto import get_cipher
-from app.db.database import db
+from app.db.repositories.settings_repo import SettingsRepository
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+settings_repo = SettingsRepository()
 
 
 class SettingsUpdate(BaseModel):
@@ -27,7 +28,7 @@ class AITestRequest(BaseModel):
 
 @router.get("")
 def get_settings() -> dict:
-    s = db.get_settings()
+    s = settings_repo.get_all()
     has_key = bool(s.get("ai_api_key_encrypted", "").strip())
     return {
         "ai_base_url": s.get("ai_base_url", ""),
@@ -40,13 +41,13 @@ def get_settings() -> dict:
 @router.put("")
 def update_settings(payload: SettingsUpdate) -> dict:
     if payload.ai_base_url is not None:
-        db.set_setting("ai_base_url", payload.ai_base_url.strip())
+        settings_repo.set_value("ai_base_url", payload.ai_base_url.strip())
     if payload.ai_model is not None:
-        db.set_setting("ai_model", payload.ai_model.strip())
+        settings_repo.set_value("ai_model", payload.ai_model.strip())
     if payload.user_preference_prompt is not None:
-        db.set_setting("user_preference_prompt", payload.user_preference_prompt.strip())
+        settings_repo.set_value("user_preference_prompt", payload.user_preference_prompt.strip())
     if payload.ai_api_key is not None and payload.ai_api_key.strip() != "":
-        db.set_setting("ai_api_key_encrypted", get_cipher().encrypt(payload.ai_api_key.strip()))
+        settings_repo.set_value("ai_api_key_encrypted", get_cipher().encrypt(payload.ai_api_key.strip()))
 
     return get_settings()
 
@@ -55,7 +56,7 @@ def update_settings(payload: SettingsUpdate) -> dict:
 def test_ai_connection(payload: AITestRequest) -> dict:
     api_key = (payload.ai_api_key or "").strip()
     if not api_key:
-        saved_enc = db.get_settings().get("ai_api_key_encrypted", "").strip()
+        saved_enc = settings_repo.get_all().get("ai_api_key_encrypted", "").strip()
         if saved_enc:
             api_key = get_cipher().decrypt(saved_enc)
 

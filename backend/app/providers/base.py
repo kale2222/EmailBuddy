@@ -22,6 +22,10 @@ class RawEmail:
     snippet: str
     body_text: str
     body_html: str
+    in_reply_to: str = ""
+    references_header: str = ""
+    list_unsubscribe: str = ""
+    has_attachments: bool = False
 
 
 class MailProvider(ABC):

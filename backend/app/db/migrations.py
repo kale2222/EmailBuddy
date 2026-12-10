@@ -1,0 +1,182 @@
+"""Ordered, idempotent SQLite schema migrations for EmailBuddy."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from typing import Callable
+
+from app.config import (
+    DEFAULT_AI_BASE_URL,
+    DEFAULT_AI_MODEL,
+    DEFAULT_USER_PREFERENCE,
+)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    return column in cols
+
+
+def _m001_initial_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            provider_type TEXT NOT NULL DEFAULT 'imap',
+            imap_host TEXT NOT NULL,
+            imap_port INTEGER NOT NULL DEFAULT 993,
+            use_ssl INTEGER NOT NULL DEFAULT 1,
+            encrypted_password TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_sync_at TEXT,
+            last_uid INTEGER,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS emails (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL,
+            message_uid TEXT NOT NULL,
+            message_id TEXT,
+            subject TEXT NOT NULL DEFAULT '',
+            sender_name TEXT NOT NULL DEFAULT '',
+            sender_email TEXT NOT NULL DEFAULT '',
+            received_at TEXT NOT NULL,
+            snippet TEXT NOT NULL DEFAULT '',
+            body_text TEXT NOT NULL DEFAULT '',
+            body_html TEXT NOT NULL DEFAULT '',
+            is_handled INTEGER NOT NULL DEFAULT 0,
+            is_starred INTEGER NOT NULL DEFAULT 0,
+            analysis_status TEXT NOT NULL DEFAULT 'pending',
+            analysis_error TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+            UNIQUE(account_id, message_uid)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_emails_received_at ON emails(received_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_emails_account_id ON emails(account_id);
+        CREATE INDEX IF NOT EXISTS idx_emails_analysis_status ON emails(analysis_status);
+
+        CREATE TABLE IF NOT EXISTS email_analyses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_id INTEGER NOT NULL UNIQUE,
+            category TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            event_time TEXT,
+            event_end_at TEXT,
+            event_location TEXT,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            model_used TEXT NOT NULL DEFAULT '',
+            prompt_version TEXT NOT NULL DEFAULT 'v0.1',
+            token_usage_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    now = _utc_now_iso()
+    defaults = {
+        "ai_base_url": DEFAULT_AI_BASE_URL,
+        "ai_api_key_encrypted": "",
+        "ai_model": DEFAULT_AI_MODEL,
+        "user_preference_prompt": DEFAULT_USER_PREFERENCE,
+    }
+    for k, v in defaults.items():
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+            (k, v, now),
+        )
+
+
+def _m002_add_event_end_at(conn: sqlite3.Connection) -> None:
+    if not _column_exists(conn, "email_analyses", "event_end_at"):
+        conn.execute("ALTER TABLE email_analyses ADD COLUMN event_end_at TEXT")
+
+
+def _m003_add_rfc_metadata_and_sync_jobs(conn: sqlite3.Connection) -> None:
+    new_email_cols = [
+        ("in_reply_to", "TEXT NOT NULL DEFAULT ''"),
+        ("references_header", "TEXT NOT NULL DEFAULT ''"),
+        ("list_unsubscribe", "TEXT NOT NULL DEFAULT ''"),
+        ("has_attachments", "INTEGER NOT NULL DEFAULT 0"),
+    ]
+    for col_name, col_def in new_email_cols:
+        if not _column_exists(conn, "emails", col_name):
+            conn.execute(f"ALTER TABLE emails ADD COLUMN {col_name} {col_def}")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS sync_jobs (
+            id TEXT PRIMARY KEY,
+            job_type TEXT NOT NULL DEFAULT 'sync',
+            status TEXT NOT NULL DEFAULT 'queued',
+            phase TEXT NOT NULL DEFAULT 'queued',
+            account_id INTEGER,
+            total_accounts INTEGER NOT NULL DEFAULT 0,
+            completed_accounts INTEGER NOT NULL DEFAULT 0,
+            current_account_name TEXT NOT NULL DEFAULT '',
+            total_inserted INTEGER NOT NULL DEFAULT 0,
+            total_to_analyze INTEGER NOT NULL DEFAULT 0,
+            analyzed_ok INTEGER NOT NULL DEFAULT 0,
+            analyzed_failed INTEGER NOT NULL DEFAULT 0,
+            ai_skipped_reason TEXT,
+            result_json TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_sync_jobs_created_at ON sync_jobs(created_at DESC);
+        """
+    )
+
+
+MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
+    (1, "initial_schema", _m001_initial_schema),
+    (2, "add_event_end_at", _m002_add_event_end_at),
+    (3, "add_rfc_metadata_and_sync_jobs", _m003_add_rfc_metadata_and_sync_jobs),
+]
+
+
+def run_migrations(conn: sqlite3.Connection) -> list[int]:
+    """Apply pending schema migrations in version order and return applied versions."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+    existing = {
+        row["version"]
+        for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+    }
+    applied: list[int] = []
+    for version, name, fn in MIGRATIONS:
+        if version in existing:
+            continue
+        fn(conn)
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+            (version, name, _utc_now_iso()),
+        )
+        applied.append(version)
+    return applied

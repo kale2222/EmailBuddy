@@ -23,6 +23,7 @@ export interface EmailItem {
   snippet: string;
   is_handled: boolean;
   is_starred: boolean;
+  has_attachments?: boolean;
   analysis_status: "pending" | "done" | "failed";
   analysis_error: string | null;
   analysis: EmailAnalysis | null;
@@ -39,6 +40,7 @@ export interface Account {
   imap_port: number;
   use_ssl: boolean;
   enabled: boolean;
+  email_count?: number;
   last_sync_at: string | null;
   created_at: string;
 }
@@ -60,15 +62,36 @@ export interface AppSettings {
 }
 
 export interface SyncReport {
-  accounts: Array<{
+  accounts?: Array<{
     account_id: number;
     account_name: string;
     fetched: number;
     inserted: number;
     error: string | null;
   }>;
-  total_inserted: number;
+  total_inserted?: number;
   analyzed_ok: number;
   analyzed_failed: number;
   ai_skipped_reason: string | null;
+}
+
+export interface SyncJob {
+  id: string;
+  job_type: "sync" | "reanalyze";
+  status: "queued" | "running" | "completed" | "failed";
+  phase: "starting" | "syncing" | "analyzing" | "done" | "failed";
+  account_id: number | null;
+  total_accounts: number;
+  completed_accounts: number;
+  current_account_name: string;
+  total_inserted: number;
+  total_to_analyze: number;
+  analyzed_ok: number;
+  analyzed_failed: number;
+  ai_skipped_reason: string | null;
+  result: SyncReport | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
 }

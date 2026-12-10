@@ -160,10 +160,19 @@ class IMAPProvider(MailProvider):
                     sender_email = msg.from_ or ""
                     sender_name = sender_email
 
-                raw_message_id = ""
-                if msg.headers and "message-id" in msg.headers:
-                    mid_vals = msg.headers["message-id"]
-                    raw_message_id = mid_vals[0] if isinstance(mid_vals, (list, tuple)) and mid_vals else str(mid_vals)
+                def _header_first(name: str) -> str:
+                    if not msg.headers or name not in msg.headers:
+                        return ""
+                    vals = msg.headers[name]
+                    if isinstance(vals, (list, tuple)):
+                        return str(vals[0]).strip() if vals else ""
+                    return str(vals).strip()
+
+                raw_message_id = _header_first("message-id")
+                in_reply_to = _header_first("in-reply-to")
+                references_header = _header_first("references")[:1000]
+                list_unsubscribe = _header_first("list-unsubscribe")[:500]
+                has_attachments = bool(getattr(msg, "attachments", None))
 
                 results.append(
                     RawEmail(
@@ -176,6 +185,10 @@ class IMAPProvider(MailProvider):
                         snippet=make_snippet(body_text or msg.subject or ""),
                         body_text=body_text,
                         body_html=body_html,
+                        in_reply_to=in_reply_to,
+                        references_header=references_header,
+                        list_unsubscribe=list_unsubscribe,
+                        has_attachments=has_attachments,
                     )
                 )
 

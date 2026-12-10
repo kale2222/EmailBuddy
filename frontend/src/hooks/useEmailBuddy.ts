@@ -1,0 +1,222 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
+import type { EmailItem, SyncJob } from "../types";
+
+export const queryKeys = {
+  accounts: ["accounts"] as const,
+  settings: ["settings"] as const,
+  presets: ["presets"] as const,
+  emails: (accountId: number | null, hideHandled: boolean) =>
+    ["emails", accountId ?? "all", hideHandled] as const,
+  emailDetail: (emailId: number | null) => ["emailDetail", emailId] as const,
+};
+
+export function useAccounts() {
+  return useQuery({
+    queryKey: queryKeys.accounts,
+    queryFn: async () => (await api.listAccounts()).accounts,
+    staleTime: 60_000,
+  });
+}
+
+export function useSettings() {
+  return useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: () => api.getSettings(),
+    staleTime: 60_000,
+  });
+}
+
+export function useImapPresets(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.presets,
+    queryFn: async () => (await api.getPresets()).presets,
+    enabled,
+    staleTime: 300_000,
+  });
+}
+
+export function useEmails(accountId: number | null, hideHandled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.emails(accountId, hideHandled),
+    queryFn: async () =>
+      (await api.listEmails({ account_id: accountId, hide_handled: hideHandled })).emails,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+}
+
+export function useEmailDetail(emailId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.emailDetail(emailId),
+    queryFn: async () => (await api.getEmail(emailId!)).email,
+    enabled: emailId !== null,
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateEmailState() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, is_handled, is_starred }: { id: number; is_handled?: boolean; is_starred?: boolean }) =>
+      api.updateEmailState(id, { is_handled, is_starred }),
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["emails"] });
+      const prevLists = qc.getQueriesData<EmailItem[]>({ queryKey: ["emails"] });
+
+      qc.setQueriesData<EmailItem[]>({ queryKey: ["emails"] }, (old) => {
+        if (!old) return old;
+        return old.map((item) =>
+          item.id === vars.id
+            ? {
+                ...item,
+                is_handled: vars.is_handled ?? item.is_handled,
+                is_starred: vars.is_starred ?? item.is_starred,
+              }
+            : item
+        );
+      });
+
+      qc.setQueryData<EmailItem | undefined>(queryKeys.emailDetail(vars.id), (old) =>
+        old
+          ? {
+              ...old,
+              is_handled: vars.is_handled ?? old.is_handled,
+              is_starred: vars.is_starred ?? old.is_starred,
+            }
+          : old
+      );
+
+      return { prevLists };
+    },
+    onError: (_err, _vars, ctx) => {
+      ctx?.prevLists.forEach(([key, data]) => qc.setQueryData(key, data));
+    },
+    onSettled: (_data, _err, vars) => {
+      qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: queryKeys.emailDetail(vars.id) });
+    },
+  });
+}
+
+export function formatSyncJobMessage(job: SyncJob): string {
+  if (job.status === "failed") {
+    return `任务异常：${job.error || "未知错误"}`;
+  }
+  if (job.status === "completed") {
+    const errors = (job.result?.accounts || [])
+      .filter((a) => a.error)
+      .map((a) => `${a.account_name}: ${a.error}`);
+    const parts = [
+      job.job_type === "sync" ? `同步完成：新增 ${job.total_inserted} 封` : "重新分析完成",
+      job.analyzed_ok > 0 ? `AI 分析成功 ${job.analyzed_ok} 封` : null,
+      job.analyzed_failed > 0 ? `分析失败 ${job.analyzed_failed} 封` : null,
+      job.ai_skipped_reason,
+      errors.length ? `异常：${errors.join("；")}` : null,
+    ].filter(Boolean);
+    return parts.join(" · ");
+  }
+  if (job.phase === "syncing") {
+    const accLabel = job.current_account_name ? ` ${job.current_account_name}` : "";
+    return `正在拉取${accLabel} (${Math.min(job.completed_accounts + 1, Math.max(1, job.total_accounts))}/${Math.max(1, job.total_accounts)})…`;
+  }
+  if (job.phase === "analyzing") {
+    const done = job.analyzed_ok + job.analyzed_failed;
+    return `AI 分析中 (${done}/${job.total_to_analyze})…`;
+  }
+  return "正在准备同步任务…";
+}
+
+export function useSyncJobController() {
+  const qc = useQueryClient();
+  const [activeJob, setActiveJob] = useState<SyncJob | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  // Resume displaying a running job if the page was refreshed mid-sync
+  useEffect(() => {
+    api
+      .getLatestJob()
+      .then((res) => {
+        if (res.job && res.job.status === "running") {
+          setActiveJob(res.job);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Subscribe to SSE progress while a job is running
+  useEffect(() => {
+    if (!activeJob || activeJob.status !== "running") return;
+
+    const es = new EventSource(`/api/emails/jobs/${activeJob.id}/events`);
+    let closed = false;
+
+    const handleSnapshot = (snap: SyncJob) => {
+      setActiveJob(snap);
+      if (snap.status === "completed" || snap.status === "failed") {
+        setBanner(formatSyncJobMessage(snap));
+        qc.invalidateQueries({ queryKey: ["emails"] });
+        qc.invalidateQueries({ queryKey: queryKeys.accounts });
+        es.close();
+        closed = true;
+      }
+    };
+
+    es.onmessage = (ev) => {
+      try {
+        const snap = JSON.parse(ev.data) as SyncJob;
+        handleSnapshot(snap);
+      } catch {
+        // Ignore malformed keep-alives
+      }
+    };
+
+    es.onerror = () => {
+      if (closed) return;
+      es.close();
+      // Fallback single poll on SSE hiccup
+      api
+        .getJob(activeJob.id)
+        .then((res) => handleSnapshot(res.job))
+        .catch(() => {});
+    };
+
+    return () => {
+      closed = true;
+      es.close();
+    };
+  }, [activeJob?.id, activeJob?.status, qc]);
+
+  const startSync = async (opts?: { account_id?: number | null; days?: number }) => {
+    setBanner(null);
+    try {
+      const res = await api.startSyncAsync(opts);
+      setActiveJob(res.job);
+    } catch (err) {
+      setBanner(`启动同步失败：${(err as Error).message}`);
+    }
+  };
+
+  const startReanalyze = async (forceAll: boolean = false) => {
+    setBanner(null);
+    try {
+      const res = await api.startReanalyzeAsync(forceAll);
+      setActiveJob(res.job);
+    } catch (err) {
+      setBanner(`启动分析失败：${(err as Error).message}`);
+    }
+  };
+
+  const isRunning = activeJob?.status === "running";
+
+  return {
+    activeJob,
+    isRunning,
+    banner,
+    setBanner,
+    startSync,
+    startReanalyze,
+  };
+}

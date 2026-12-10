@@ -65,11 +65,11 @@
 
 > **全栈架构评审结论**：不盲目 Fork 重型欧美 SaaS 仓库（PG/Redis/Gmail 强绑定），坚持「本地优先轻量主干 + 借鉴高星成熟轮子」路线。在进入 v0.2 业务开发前，一次性消除 5 个未来会“伤筋动骨”的架构隐患：
 
-- [ ] **SQLite 并发加固（WAL 模式）**：在连接初始化开启 `PRAGMA journal_mode=WAL` 与 `PRAGMA busy_timeout=5000`，彻底避免后台同步/轮询与前端读写并发时出现 `database is locked`
-- [ ] **版本化数据库迁移与仓储分层**：引入轻量 `schema_migrations` 版本化迁移机制，并将散落在路由/服务中的 SQL 抽离至 `backend/app/db/repositories/`（按账户、邮件、设置等拆分），支撑后续扩展 10+ 张表不失控
-- [ ] **邮件 RFC 元数据前瞻预留**：在 `emails` 表新增并落库 `in_reply_to`、`references`、`list_unsubscribe`、`has_attachments` 字段，为 v0.3 退订头 0 Token 过滤、v1.0 同主题会话折叠、v2.0 附件摘要提前存好数据，避免以后全量重拉
-- [ ] **后台异步任务管理器（`SyncJob`）+ 进度事件流**：将 IMAP 同步与 AI 批量分析从同步 HTTP 请求中解耦，提供后台任务状态跟踪与进度查询/SSE 推送，为 v0.2 实时进度条、定时轮询与 v2.0 Agent 流式对话打好底座
-- [ ] **前端现代底座升级（TanStack Query + shadcn/ui）**：引入 `@tanstack/react-query` 接管服务端状态缓存与去重（根治切邮箱重复请求 3 个接口与闪烁问题）；引入 `shadcn/ui`（Radix 底层）替换手写弹窗/抽屉/表单，拆分瘦身 `App.tsx` 并全面提升 UI 质感
+- [x] **SQLite 并发加固（WAL 模式）**：在连接初始化开启 `PRAGMA journal_mode=WAL` 与 `PRAGMA busy_timeout=5000`，彻底避免后台同步/轮询与前端读写并发时出现 `database is locked`
+- [x] **版本化数据库迁移与仓储分层**：引入轻量 `schema_migrations` 版本化迁移机制，并将散落在路由/服务中的 SQL 抽离至 `backend/app/db/repositories/`（按账户、邮件、设置等拆分），支撑后续扩展 10+ 张表不失控
+- [x] **邮件 RFC 元数据前瞻预留**：在 `emails` 表新增并落库 `in_reply_to`、`references`、`list_unsubscribe`、`has_attachments` 字段，为 v0.3 退订头 0 Token 过滤、v1.0 同主题会话折叠、v2.0 附件摘要提前存好数据，避免以后全量重拉
+- [x] **后台异步任务管理器（`SyncJob`）+ 进度事件流**：将 IMAP 同步与 AI 批量分析从同步 HTTP 请求中解耦，提供后台任务状态跟踪与进度查询/SSE 推送，为 v0.2 实时进度条、定时轮询与 v2.0 Agent 流式对话打好底座
+- [x] **前端现代底座升级（TanStack Query + shadcn/ui）**：引入 `@tanstack/react-query` 接管服务端状态缓存与去重（根治切邮箱重复请求 3 个接口与闪烁问题）；引入 `shadcn/ui`（Radix 底层）替换手写弹窗/抽屉/表单，拆分瘦身 `App.tsx` 并全面提升 UI 质感
 
 ---
 
@@ -92,7 +92,7 @@
 - [ ] **打开页面自动增量检查**：打开仪表盘时若距上次同步超过 15 分钟自动静默同步；后端支持可配置同步天数（7 / 14 / 30 天）与运行期间定时轮询
 - [ ] **修复 `last_uid` 阻断回溯**：当用户调大同步天数（如 7 天 → 30 天）时允许按时间窗口回溯补拉，不被 `last_uid` 锁死
 - [ ] **添加新邮箱后自动触发首次同步**：保存邮箱时提供「保存并立即同步」，并明确侧边栏同步按钮的作用范围（当前邮箱 vs 全部邮箱）
-- [ ] **修复前端切换邮箱冗余请求**：切换邮箱/筛选时仅拉取邮件列表，不再重复请求 `/api/accounts` 与 `/api/settings`；侧边栏展示各邮箱邮件计数
+- [x] **修复前端切换邮箱冗余请求**：切换邮箱/筛选时仅拉取邮件列表，不再重复请求 `/api/accounts` 与 `/api/settings`；侧边栏展示各邮箱邮件计数（已随 v0.1.5 TanStack Query 落地）
 - [ ] **优化区间日期时间抽取**：Prompt 补充跨天区间日期规则（如 `12月21日至25日` 取结束日 `2026-12-25T23:59:59+08:00`），确保区间活动也能自动过期
 
 ---
