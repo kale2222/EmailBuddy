@@ -1,14 +1,5 @@
-import { useState } from "react";
-import {
-  ArrowUpRight,
-  Calendar,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  MapPin,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowUpRight, ChevronDown, ChevronUp, RefreshCw, Sparkles } from "lucide-react";
 import { useBriefing, useGenerateBriefing } from "../hooks/useEmailBuddy";
 import type { BriefingScope } from "../types";
 import { Button } from "./ui/button";
@@ -16,6 +7,17 @@ import { Button } from "./ui/button";
 interface BriefingCardProps {
   accountId: number | null;
   onOpenEmailId: (emailId: number) => void;
+}
+
+interface DigestRow {
+  email_id: number;
+  kind: "deadline" | "event" | "highlight";
+  kindLabel: string;
+  dotClass: string;
+  text: string;
+  timeText: string;
+  accountName: string;
+  subject?: string;
 }
 
 function formatGeneratedAt(iso: string): string {
@@ -31,57 +33,108 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
   const { data: briefing, isLoading } = useBriefing(scope, accountId);
   const generateMut = useGenerateBriefing();
 
-  const handleGenerate = () => {
-    generateMut.mutate({ scope, accountId });
-  };
+  // Deduplicate across deadlines -> events -> highlights by email_id, keeping Top 5 cleanest items
+  const digestRows = useMemo<DigestRow[]>(() => {
+    if (!briefing) return [];
+    const seen = new Set<number>();
+    const rows: DigestRow[] = [];
+
+    for (const dl of briefing.upcoming_deadlines) {
+      if (seen.has(dl.email_id)) continue;
+      seen.add(dl.email_id);
+      rows.push({
+        email_id: dl.email_id,
+        kind: "deadline",
+        kindLabel: "截止",
+        dotClass: "bg-red-500",
+        text: dl.title,
+        timeText: dl.deadline || "",
+        accountName: dl.account_name,
+        subject: dl.subject,
+      });
+    }
+
+    for (const ev of briefing.upcoming_events) {
+      if (seen.has(ev.email_id)) continue;
+      seen.add(ev.email_id);
+      rows.push({
+        email_id: ev.email_id,
+        kind: "event",
+        kindLabel: "活动",
+        dotClass: "bg-violet-500",
+        text: ev.title,
+        timeText: [ev.time, ev.location].filter(Boolean).join(" · "),
+        accountName: ev.account_name,
+        subject: ev.subject,
+      });
+    }
+
+    for (const hl of briefing.highlights) {
+      if (seen.has(hl.email_id)) continue;
+      seen.add(hl.email_id);
+      rows.push({
+        email_id: hl.email_id,
+        kind: "highlight",
+        kindLabel: "提醒",
+        dotClass: "bg-zinc-400",
+        text: hl.text,
+        timeText: "",
+        accountName: hl.account_name,
+        subject: hl.subject,
+      });
+    }
+
+    return rows.slice(0, 5);
+  }, [briefing]);
 
   const busy = generateMut.isPending;
 
   return (
-    <section className="mb-7 overflow-hidden rounded-2xl border border-zinc-200/90 bg-gradient-to-b from-zinc-50/90 to-white shadow-[0_1px_4px_rgba(0,0,0,0.03)]">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 px-5 py-3">
+    <section className="mb-7 overflow-hidden rounded-2xl border border-zinc-200/90 bg-zinc-50/50">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
             <Sparkles className="h-3.5 w-3.5 text-zinc-900" />
-            <span>AI 可溯源简报</span>
+            <span>AI 简报</span>
           </div>
 
-          <div className="flex rounded-lg border border-zinc-200/80 bg-white p-0.5 text-[11px]">
+          <div className="flex rounded-lg border border-zinc-200/80 bg-white p-0.5 text-xs">
             <button
               onClick={() => setScope("today")}
-              className={`cursor-pointer rounded-md px-2.5 py-0.5 font-medium transition ${
+              className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition ${
                 scope === "today" ? "bg-zinc-900 text-white" : "text-zinc-500 hover:text-zinc-900"
               }`}
             >
-              今日简报
+              今日
             </button>
             <button
               onClick={() => setScope("week")}
-              className={`cursor-pointer rounded-md px-2.5 py-0.5 font-medium transition ${
+              className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition ${
                 scope === "week" ? "bg-zinc-900 text-white" : "text-zinc-500 hover:text-zinc-900"
               }`}
             >
-              本周汇总
+              本周
             </button>
           </div>
 
           {briefing && (
-            <span className="hidden text-[11px] text-zinc-400 sm:inline">
-              基于 {briefing.source_email_count} 封有效邮件 · {formatGeneratedAt(briefing.generated_at)} 更新
+            <span className="hidden text-xs text-zinc-400 sm:inline">
+              {formatGeneratedAt(briefing.generated_at)} 更新 · 基于 {briefing.source_email_count} 封有效邮件
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            onClick={handleGenerate}
+            onClick={() => generateMut.mutate({ scope, accountId })}
             disabled={busy}
+            className="text-zinc-500"
           >
             <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
-            <span>{busy ? "生成中..." : briefing ? "刷新简报" : "生成简报"}</span>
+            <span>{busy ? "生成中..." : briefing ? "刷新" : "生成简报"}</span>
           </Button>
           <Button
             variant="ghost"
@@ -94,128 +147,67 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
         </div>
       </div>
 
-      {/* Body */}
+      {/* Body: Single-column breathable executive digest */}
       {!collapsed && (
-        <div className="px-5 py-4">
+        <div className="border-t border-zinc-200/70 bg-white px-5 py-4">
           {isLoading ? (
-            <div className="py-4 text-xs text-zinc-400">正在加载简报缓存...</div>
+            <div className="py-2 text-sm text-zinc-400">正在加载简报...</div>
           ) : !briefing ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
-              <p className="text-xs text-zinc-500">
-                尚未生成{scope === "today" ? "今日" : "本周"}简报。点击「生成简报」，30 秒速览所有待办与校园活动，每条均可一键溯源原邮件。
+            <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+              <p className="text-sm text-zinc-500">
+                点击生成{scope === "today" ? "今日" : "本周"}一句总结与 Top 5 精选事项，点任意一条直达原邮件。
               </p>
-              <Button size="sm" onClick={handleGenerate} disabled={busy}>
-                <Sparkles className="h-3 w-3" />
-                立即生成{scope === "today" ? "今日" : "本周"}简报
+              <Button size="sm" onClick={() => generateMut.mutate({ scope, accountId })} disabled={busy}>
+                <Sparkles className="h-3.5 w-3.5" />
+                生成{scope === "today" ? "今日" : "本周"}简报
               </Button>
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* Headline */}
+            <div>
               {briefing.headline && (
-                <p className="text-sm font-medium leading-relaxed text-zinc-900">
+                <p className="text-[15px] font-semibold leading-relaxed text-zinc-900">
                   {briefing.headline}
                 </p>
               )}
 
-              {/* 3 Structured Columns */}
-              {(briefing.highlights.length > 0 ||
-                briefing.upcoming_events.length > 0 ||
-                briefing.upcoming_deadlines.length > 0) && (
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-                  {/* Highlights */}
-                  <div className="rounded-xl border border-zinc-200/75 bg-white p-3.5">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-                      <span className="h-1.5 w-1.5 rounded-full bg-zinc-900" />
-                      <span>必看要点 ({briefing.highlights.length})</span>
-                    </div>
-                    {briefing.highlights.length === 0 ? (
-                      <p className="text-xs text-zinc-400">暂无要点</p>
-                    ) : (
-                      <ul className="space-y-2">
-                        {briefing.highlights.map((h, idx) => (
-                          <li key={`${h.email_id}-${idx}`} className="text-xs leading-relaxed text-zinc-700">
-                            <span>{h.text}</span>
-                            <button
-                              onClick={() => onOpenEmailId(h.email_id)}
-                              title={`查看原文：${h.subject || ""}`}
-                              className="ml-1.5 inline-flex cursor-pointer items-center gap-0.5 rounded bg-zinc-100 px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-600 transition hover:bg-zinc-900 hover:text-white"
+              {digestRows.length > 0 && (
+                <ul className="mt-3 divide-y divide-zinc-100">
+                  {digestRows.map((row) => (
+                    <li key={row.email_id}>
+                      <button
+                        onClick={() => onOpenEmailId(row.email_id)}
+                        title={row.subject ? `查看原文：${row.subject}` : "查看原文"}
+                        className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg px-2 py-2.5 text-left transition hover:bg-zinc-50"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${row.dotClass}`} />
+                          <span className="shrink-0 text-xs font-medium text-zinc-400">
+                            {row.kindLabel}
+                          </span>
+                          <span className="truncate text-sm text-zinc-800 group-hover:text-zinc-950">
+                            {row.text}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 text-xs text-zinc-400">
+                          {row.timeText && (
+                            <span
+                              className={
+                                row.kind === "deadline"
+                                  ? "font-medium text-red-600"
+                                  : "text-zinc-500"
+                              }
                             >
-                              {h.account_name}
-                              <ArrowUpRight className="h-2.5 w-2.5" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {/* Upcoming Events */}
-                  <div className="rounded-xl border border-zinc-200/75 bg-white p-3.5">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-                      <Calendar className="h-3.5 w-3.5 text-violet-500" />
-                      <span>近期活动时间线 ({briefing.upcoming_events.length})</span>
-                    </div>
-                    {briefing.upcoming_events.length === 0 ? (
-                      <p className="text-xs text-zinc-400">暂无未结束的活动</p>
-                    ) : (
-                      <ul className="space-y-2.5">
-                        {briefing.upcoming_events.map((ev, idx) => (
-                          <li key={`${ev.email_id}-${idx}`} className="text-xs">
-                            <div className="font-medium text-zinc-800">{ev.title}</div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                              {ev.time && <span className="text-amber-700">{ev.time}</span>}
-                              {ev.location && (
-                                <span className="inline-flex items-center gap-0.5">
-                                  <MapPin className="h-2.5 w-2.5" />
-                                  {ev.location}
-                                </span>
-                              )}
-                              <button
-                                onClick={() => onOpenEmailId(ev.email_id)}
-                                title={`查看原文：${ev.subject || ""}`}
-                                className="inline-flex cursor-pointer items-center gap-0.5 rounded bg-violet-50 px-1.5 py-0.5 text-[10.5px] font-medium text-violet-700 transition hover:bg-violet-600 hover:text-white"
-                              >
-                                {ev.account_name}
-                                <ArrowUpRight className="h-2.5 w-2.5" />
-                              </button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {/* Upcoming Deadlines */}
-                  <div className="rounded-xl border border-zinc-200/75 bg-white p-3.5">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-red-500" />
-                      <span>临近截止 ({briefing.upcoming_deadlines.length})</span>
-                    </div>
-                    {briefing.upcoming_deadlines.length === 0 ? (
-                      <p className="text-xs text-zinc-400">暂无待截止事项</p>
-                    ) : (
-                      <ul className="space-y-2.5">
-                        {briefing.upcoming_deadlines.map((dl, idx) => (
-                          <li key={`${dl.email_id}-${idx}`} className="text-xs">
-                            <div className="font-medium text-zinc-800">{dl.title}</div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                              {dl.deadline && <span className="font-medium text-red-600">{dl.deadline}</span>}
-                              <button
-                                onClick={() => onOpenEmailId(dl.email_id)}
-                                title={`查看原文：${dl.subject || ""}`}
-                                className="inline-flex cursor-pointer items-center gap-0.5 rounded bg-red-50 px-1.5 py-0.5 text-[10.5px] font-medium text-red-700 transition hover:bg-red-600 hover:text-white"
-                              >
-                                {dl.account_name}
-                                <ArrowUpRight className="h-2.5 w-2.5" />
-                              </button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
+                              {row.timeText}
+                            </span>
+                          )}
+                          <span className="hidden sm:inline">· {row.accountName}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 text-zinc-300 transition group-hover:text-zinc-700" />
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}

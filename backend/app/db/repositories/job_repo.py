@@ -95,3 +95,16 @@ class SyncJobRepository:
                 "SELECT * FROM sync_jobs ORDER BY created_at DESC LIMIT 1"
             ).fetchone()
         return self.serialize(row) if row else None
+
+    def cleanup_stale_running(self, reason: str = "服务重启，上次后台任务已中断") -> int:
+        now = utc_now_iso()
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE sync_jobs
+                SET status = 'failed', phase = 'failed', error = ?, updated_at = ?, finished_at = ?
+                WHERE status = 'running'
+                """,
+                (reason, now, now),
+            )
+        return cur.rowcount

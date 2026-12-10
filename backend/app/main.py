@@ -12,12 +12,14 @@ from app.api.emails import router as emails_router
 from app.api.rules import router as rules_router
 from app.api.settings import router as settings_router
 from app.db.database import db
+from app.db.repositories.job_repo import SyncJobRepository
 from app.services.job_manager import periodic_scheduler
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init()
+    SyncJobRepository(db).cleanup_stale_running()
     periodic_scheduler.start()
     try:
         yield

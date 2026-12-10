@@ -41,11 +41,26 @@ class SyncJobManager:
             self._broadcast(job_id, snap)
         return snap
 
+    def _reconcile_zombie(self, job: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not job or job["status"] != "running":
+            return job
+        with self._lock:
+            is_live = self._active_job_id == job["id"]
+        if not is_live:
+            return self.repo.update(
+                job["id"],
+                status="failed",
+                phase="failed",
+                error="后台任务已中断（服务曾重启）",
+                finished_at=utc_now_iso(),
+            )
+        return job
+
     def get_job(self, job_id: str) -> dict[str, Any] | None:
-        return self.repo.get(job_id)
+        return self._reconcile_zombie(self.repo.get(job_id))
 
     def get_latest(self) -> dict[str, Any] | None:
-        return self.repo.get_latest()
+        return self._reconcile_zombie(self.repo.get_latest())
 
     def start_sync_job(
         self,
