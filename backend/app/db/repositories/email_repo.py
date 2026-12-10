@@ -220,7 +220,7 @@ class EmailRepository:
                 history_rows = conn.execute(
                     """
                     SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
-                           e.snippet, e.body_text
+                           e.snippet, e.body_text, e.body_html
                     FROM emails e
                     WHERE e.account_id = ? AND e.thread_key = ? AND e.id != ?
                     ORDER BY e.received_at DESC

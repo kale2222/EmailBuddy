@@ -49,6 +49,7 @@ export interface ThreadHistoryItem {
   received_at: string;
   snippet: string;
   body_text: string;
+  body_html?: string;
 }
 
 export interface EmailItem {

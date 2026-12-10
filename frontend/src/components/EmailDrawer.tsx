@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import DOMPurify from "dompurify";
 import { AlertTriangle, Ban, Check, ChevronDown, ChevronRight, Clock, MapPin, MessagesSquare, Paperclip, ShieldPlus, Sparkles, Star, X } from "lucide-react";
 import type { EmailCategory, EmailItem, RuleType } from "../types";
@@ -6,6 +6,14 @@ import { getTimeStatus } from "../utils/timeStatus";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
+
+function sanitizeEmailHtml(html?: string): string {
+  if (!html) return "";
+  return DOMPurify.sanitize(html, {
+    FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
+    FORBID_ATTR: ["onerror", "onload", "onclick"],
+  });
+}
 
 interface EmailDrawerProps {
   email: EmailItem | null;
@@ -43,15 +51,23 @@ export function EmailDrawer({
   const [viewMode, setViewMode] = useState<"html" | "text">("html");
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const safeHtml = useMemo(() => {
-    if (!email?.body_html) return "";
-    return DOMPurify.sanitize(email.body_html, {
-      FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
-      FORBID_ATTR: ["onerror", "onload", "onclick"],
-    });
-  }, [email?.body_html]);
+  useEffect(() => {
+    setHistoryOpen(false);
+  }, [email?.id]);
+
+  const safeHtml = useMemo(() => sanitizeEmailHtml(email?.body_html), [email?.body_html]);
+
+  const sanitizedHistory = useMemo(
+    () =>
+      (email?.thread_history || []).map((item) => ({
+        ...item,
+        safeHtml: sanitizeEmailHtml(item.body_html),
+      })),
+    [email?.thread_history],
+  );
 
   const hasHtml = Boolean(safeHtml.trim());
+  const hasAnyHtml = hasHtml || sanitizedHistory.some((item) => Boolean(item.safeHtml.trim()));
   const timeStatus = getTimeStatus(email?.analysis?.event_end_at);
 
   return (
@@ -196,7 +212,7 @@ export function EmailDrawer({
                   </div>
                 </div>
 
-                {hasHtml && (
+                {hasAnyHtml && (
                   <div className="flex rounded-md border border-zinc-200 p-0.5 text-[11px]">
                     <button
                       onClick={() => setViewMode("html")}
@@ -231,7 +247,7 @@ export function EmailDrawer({
               </div>
 
               {/* Earlier messages in the same thread */}
-              {email.thread_history && email.thread_history.length > 0 && (
+              {sanitizedHistory.length > 0 && (
                 <div className="mt-8 border-t border-zinc-200 pt-5">
                   <button
                     onClick={() => setHistoryOpen((v) => !v)}
@@ -244,29 +260,43 @@ export function EmailDrawer({
                         <ChevronRight className="h-3.5 w-3.5" />
                       )}
                       <MessagesSquare className="h-3.5 w-3.5 text-zinc-500" />
-                      <span>历史往返邮件（{email.thread_history.length} 封更早邮件）</span>
+                      <span>历史往返邮件（{sanitizedHistory.length} 封更早邮件）</span>
                     </span>
                     <span className="text-zinc-400">{historyOpen ? "收起" : "展开查看"}</span>
                   </button>
                   {historyOpen && (
                     <div className="mt-3 space-y-3">
-                      {email.thread_history.map((h) => (
-                        <div
-                          key={h.id}
-                          className="rounded-xl border border-zinc-200/80 bg-zinc-50/40 p-3.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-                            <span className="font-medium text-zinc-800">
-                              {h.sender_name || h.sender_email}
-                            </span>
-                            <span>{new Date(h.received_at).toLocaleString("zh-CN")}</span>
+                      {sanitizedHistory.map((h) => {
+                        const itemHasHtml = Boolean(h.safeHtml.trim());
+                        return (
+                          <div
+                            key={h.id}
+                            className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                              <span className="font-medium text-zinc-800">
+                                {h.sender_name || h.sender_email}
+                              </span>
+                              <span>{new Date(h.received_at).toLocaleString("zh-CN")}</span>
+                            </div>
+                            <div className="mt-1 border-b border-zinc-100 pb-2 text-xs font-medium text-zinc-700">
+                              {h.subject}
+                            </div>
+                            <div className="mt-3">
+                              {itemHasHtml && viewMode === "html" ? (
+                                <div
+                                  className="email-html-body overflow-x-auto"
+                                  dangerouslySetInnerHTML={{ __html: h.safeHtml }}
+                                />
+                              ) : (
+                                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-600">
+                                  {h.body_text || h.snippet || "(邮件正文为空)"}
+                                </pre>
+                              )}
+                            </div>
                           </div>
-                          <div className="mt-1 text-xs font-medium text-zinc-700">{h.subject}</div>
-                          <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-600">
-                            {h.body_text || h.snippet}
-                          </pre>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
