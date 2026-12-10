@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -123,7 +124,8 @@ def sync_accounts(
 def analyze_pending_emails(
     database: Database = db,
     include_failed: bool = False,
-    limit: int = 40,
+    limit: int = 200,
+    max_workers: int = 6,
 ) -> tuple[int, int, str | None]:
     settings = database.get_settings()
     base_url = settings.get("ai_base_url", "").strip()
@@ -155,45 +157,56 @@ def analyze_pending_emails(
     if not rows:
         return 0, 0, None
 
+    items = [dict(r) for r in rows]
     analyzer = EmailAnalyzer(base_url=base_url, api_key=api_key, model=model)
-    ok_count = 0
-    fail_count = 0
 
-    for row in rows:
+    def _run_one(item: dict[str, Any]) -> tuple[int, Any, dict[str, Any] | None, str | None]:
         sender = (
-            f"{row['sender_name']} <{row['sender_email']}>"
-            if row["sender_name"] and row["sender_name"] != row["sender_email"]
-            else (row["sender_email"] or row["sender_name"])
+            f"{item['sender_name']} <{item['sender_email']}>"
+            if item["sender_name"] and item["sender_name"] != item["sender_email"]
+            else (item["sender_email"] or item["sender_name"])
         )
         try:
             analysis, usage = analyzer.analyze(
-                account_name=row["account_name"],
+                account_name=item["account_name"],
                 sender=sender,
-                subject=row["subject"],
-                received_at=row["received_at"],
-                body_text=row["body_text"],
+                subject=item["subject"],
+                received_at=item["received_at"],
+                body_text=item["body_text"],
                 user_preference=preference,
             )
-            database.upsert_analysis(
-                email_id=row["id"],
-                category=analysis.category,
-                summary=analysis.summary,
-                reason=analysis.reason,
-                event_time=analysis.event_time,
-                event_location=analysis.event_location,
-                tags=analysis.tags,
-                model_used=model,
-                prompt_version=PROMPT_VERSION,
-                token_usage=usage,
-            )
-            ok_count += 1
+            return item["id"], analysis, usage, None
         except Exception as exc:
-            fail_count += 1
-            with database.connect() as conn:
-                conn.execute(
-                    "UPDATE emails SET analysis_status = 'failed', analysis_error = ? WHERE id = ?",
-                    (str(exc)[:300], row["id"]),
+            return item["id"], None, None, str(exc)[:300]
+
+    ok_count = 0
+    fail_count = 0
+
+    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(items)))) as pool:
+        futures = [pool.submit(_run_one, item) for item in items]
+        for fut in as_completed(futures):
+            email_id, analysis, usage, err = fut.result()
+            if analysis is not None and err is None:
+                database.upsert_analysis(
+                    email_id=email_id,
+                    category=analysis.category,
+                    summary=analysis.summary,
+                    reason=analysis.reason,
+                    event_time=analysis.event_time,
+                    event_location=analysis.event_location,
+                    tags=analysis.tags,
+                    model_used=model,
+                    prompt_version=PROMPT_VERSION,
+                    token_usage=usage or {},
                 )
+                ok_count += 1
+            else:
+                fail_count += 1
+                with database.connect() as conn:
+                    conn.execute(
+                        "UPDATE emails SET analysis_status = 'failed', analysis_error = ? WHERE id = ?",
+                        (err or "Unknown error", email_id),
+                    )
 
     return ok_count, fail_count, None
 

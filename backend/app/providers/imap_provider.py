@@ -113,6 +113,7 @@ class IMAPProvider(MailProvider):
     def fetch_recent(self, days: int = 7, last_uid: int | None = None) -> list[RawEmail]:
         results: list[RawEmail] = []
         since_date = date.today() - timedelta(days=max(1, days))
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(days=max(1, days))
 
         with self._create_mailbox().login(self.email, self.password, initial_folder=None) as mb:
             # EXAMINE guarantees protocol-level read-only access
@@ -123,12 +124,27 @@ class IMAPProvider(MailProvider):
             else:
                 criteria = AND(date_gte=since_date)
 
+            older_streak = 0
             for msg in mb.fetch(criteria, mark_seen=False, reverse=True, limit=150):
                 uid_str = str(msg.uid or "")
                 if not uid_str:
                     continue
                 if last_uid and uid_str.isdigit() and int(uid_str) <= last_uid:
                     continue
+
+                received_at = msg.date
+                if received_at is None or received_at.year <= 1901:
+                    received_at = datetime.now(timezone.utc)
+                elif received_at.tzinfo is None:
+                    received_at = received_at.replace(tzinfo=timezone.utc)
+
+                # Client-side cutoff guard: QQ/Exmail IMAP servers sometimes ignore SINCE.
+                if received_at < cutoff_dt:
+                    older_streak += 1
+                    if older_streak >= 5:
+                        break
+                    continue
+                older_streak = 0
 
                 body_html = msg.html or ""
                 body_text = (msg.text or "").strip()
@@ -143,12 +159,6 @@ class IMAPProvider(MailProvider):
                 else:
                     sender_email = msg.from_ or ""
                     sender_name = sender_email
-
-                received_at = msg.date
-                if received_at is None:
-                    received_at = datetime.now(timezone.utc)
-                elif received_at.tzinfo is None:
-                    received_at = received_at.replace(tzinfo=timezone.utc)
 
                 raw_message_id = ""
                 if msg.headers and "message-id" in msg.headers:
