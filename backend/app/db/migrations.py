@@ -18,10 +18,24 @@ THREAD_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+CAMPUS_EVENT_PREFIX_RE = re.compile(
+    r"^\s*[【\[](?:讲座预告|讲座通知|讲座地点变更|讲座时间变更|地点变更|时间变更|活动预告|活动通知|活动变更|提醒|更新|补充通知)[】\]]\s*",
+    re.IGNORECASE,
+)
+
 
 def normalize_thread_subject(subject: str) -> str:
-    """Strip recursive Re:/Fwd:/回复:/转发: prefixes to group multi-turn email threads."""
-    cleaned = THREAD_PREFIX_RE.sub("", (subject or "").strip())
+    """Strip Re:/Fwd:/回复: and campus notice update tags to group threads & event re-sends."""
+    raw = (subject or "").strip()
+    cleaned = THREAD_PREFIX_RE.sub("", raw)
+    had_campus_prefix = bool(CAMPUS_EVENT_PREFIX_RE.match(cleaned))
+    if had_campus_prefix:
+        cleaned = CAMPUS_EVENT_PREFIX_RE.sub("", cleaned)
+        # For campus lectures/events with update prefixes (e.g. 【讲座预告】 vs 【讲座地点变更】),
+        # keep the stable event title before trailing parenthetical speaker/time metadata if long enough.
+        core = re.split(r"[（(]", cleaned, maxsplit=1)[0].strip()
+        if len(core) >= 10:
+            cleaned = core
     cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
     return cleaned[:160]
 
@@ -245,6 +259,23 @@ def _m006_add_threading_and_notifications(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE emails SET thread_key = ? WHERE id = ?", (tkey, r["id"]))
 
 
+def _m007_add_event_subtype_and_recompute_threads(conn: sqlite3.Connection) -> None:
+    if not _column_exists(conn, "email_analyses", "event_subtype"):
+        conn.execute("ALTER TABLE email_analyses ADD COLUMN event_subtype TEXT")
+
+    now = _utc_now_iso()
+    conn.execute(
+        "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+        ("fold_lectures", "true", now),
+    )
+
+    # Recompute thread_key so campus event re-sends / location-change updates merge cleanly
+    rows = conn.execute("SELECT id, subject FROM emails").fetchall()
+    for r in rows:
+        tkey = normalize_thread_subject(r["subject"])
+        conn.execute("UPDATE emails SET thread_key = ? WHERE id = ?", (tkey, r["id"]))
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -252,6 +283,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (4, "add_briefings_feedback_and_sync_prefs", _m004_add_briefings_feedback_and_sync_prefs),
     (5, "add_rules_and_hybrid_triage_cols", _m005_add_rules_and_hybrid_triage_cols),
     (6, "add_threading_and_notifications", _m006_add_threading_and_notifications),
+    (7, "add_event_subtype_and_recompute_threads", _m007_add_event_subtype_and_recompute_threads),
 ]
 
 

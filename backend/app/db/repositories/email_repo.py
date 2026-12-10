@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -10,6 +11,28 @@ from typing import Any
 from app.db.database import Database, db, utc_now_iso
 from app.db.migrations import normalize_thread_subject
 from app.providers.base import RawEmail
+
+CROSS_ACCOUNT_SECURITY_ALERT_RE = re.compile(
+    r"^(?:[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\s*的\s*)?(重要安全提醒|安全提醒|critical\s+security\s+alert|security\s+alert)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _cross_account_alert_kind(subject: str) -> str | None:
+    m = CROSS_ACCOUNT_SECURITY_ALERT_RE.match((subject or "").strip())
+    if not m:
+        return None
+    kind = m.group(1).strip().lower()
+    if "重要" in kind or "critical" in kind:
+        return "critical_security_alert"
+    return "security_alert"
+
+
+def _parse_iso_ts(value: str) -> float | None:
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class EmailRepository:
@@ -52,6 +75,7 @@ class EmailRepository:
                     "event_location": row["event_location"],
                     "triage_source": row["triage_source"] if "triage_source" in row.keys() and row["triage_source"] else "llm",
                     "noise_type": row["noise_type"] if "noise_type" in row.keys() else None,
+                    "event_subtype": row["event_subtype"] if "event_subtype" in row.keys() else None,
                     "relevance_score": row["relevance_score"] if "relevance_score" in row.keys() and row["relevance_score"] is not None else 3,
                     "tags": tags,
                     "model_used": row["model_used"],
@@ -159,8 +183,8 @@ class EmailRepository:
                        a.name AS account_name,
                        a.email AS account_email,
                        ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
-                       ea.event_location, ea.triage_source, ea.noise_type, ea.relevance_score,
-                       ea.tags_json, ea.model_used
+                       ea.event_location, ea.triage_source, ea.noise_type, ea.event_subtype,
+                       ea.relevance_score, ea.tags_json, ea.model_used
                 FROM emails e
                 JOIN accounts a ON a.id = e.account_id
                 LEFT JOIN email_analyses ea ON ea.email_id = e.id
@@ -175,7 +199,8 @@ class EmailRepository:
         if not group_threads or (q and q.strip()):
             return serialized[:limit]
 
-        # Collapse multi-turn threads by (account_id, thread_key), keeping the newest email as primary card.
+        # Collapse multi-turn threads & same-event re-sends by (account_id, thread_key),
+        # keeping the newest email as primary card.
         grouped: list[dict[str, Any]] = []
         seen_threads: dict[tuple[int, str], dict[str, Any]] = {}
         for item in serialized:
@@ -191,6 +216,26 @@ class EmailRepository:
             else:
                 seen_threads[key]["thread_count"] += 1
 
+        # P1: Collapse cross-mailbox duplicate Google security alerts arriving within ±10 minutes
+        if account_id is None:
+            deduped: list[dict[str, Any]] = []
+            seen_alerts: list[tuple[str, float, dict[str, Any]]] = []
+            for item in grouped:
+                alert_kind = _cross_account_alert_kind(item.get("subject", ""))
+                ts = _parse_iso_ts(item.get("received_at", "")) if alert_kind else None
+                if alert_kind and ts is not None:
+                    matched_primary: dict[str, Any] | None = None
+                    for prev_kind, prev_ts, prev_item in seen_alerts:
+                        if prev_kind == alert_kind and abs(prev_ts - ts) <= 600:
+                            matched_primary = prev_item
+                            break
+                    if matched_primary is not None:
+                        matched_primary["thread_count"] = int(matched_primary.get("thread_count") or 1) + 1
+                        continue
+                    seen_alerts.append((alert_kind, ts, item))
+                deduped.append(item)
+            grouped = deduped
+
         return grouped[:limit]
 
     def get_detail(self, email_id: int) -> dict[str, Any] | None:
@@ -201,8 +246,8 @@ class EmailRepository:
                        a.name AS account_name,
                        a.email AS account_email,
                        ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
-                       ea.event_location, ea.triage_source, ea.noise_type, ea.relevance_score,
-                       ea.tags_json, ea.model_used
+                       ea.event_location, ea.triage_source, ea.noise_type, ea.event_subtype,
+                       ea.relevance_score, ea.tags_json, ea.model_used
                 FROM emails e
                 JOIN accounts a ON a.id = e.account_id
                 LEFT JOIN email_analyses ea ON ea.email_id = e.id
@@ -390,6 +435,7 @@ class EmailRepository:
         token_usage: dict[str, Any],
         triage_source: str = "llm",
         noise_type: str | None = None,
+        event_subtype: str | None = None,
         relevance_score: int = 3,
     ) -> None:
         now = utc_now_iso()
@@ -398,9 +444,9 @@ class EmailRepository:
                 """
                 INSERT INTO email_analyses (
                     email_id, category, summary, reason, event_time, event_end_at, event_location,
-                    triage_source, noise_type, relevance_score,
+                    triage_source, noise_type, event_subtype, relevance_score,
                     tags_json, model_used, prompt_version, token_usage_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(email_id) DO UPDATE SET
                     category = excluded.category,
                     summary = excluded.summary,
@@ -410,6 +456,7 @@ class EmailRepository:
                     event_location = excluded.event_location,
                     triage_source = excluded.triage_source,
                     noise_type = excluded.noise_type,
+                    event_subtype = excluded.event_subtype,
                     relevance_score = excluded.relevance_score,
                     tags_json = excluded.tags_json,
                     model_used = excluded.model_used,
@@ -427,6 +474,7 @@ class EmailRepository:
                     event_location,
                     triage_source,
                     noise_type,
+                    event_subtype,
                     relevance_score,
                     json.dumps(tags, ensure_ascii=False),
                     model_used,

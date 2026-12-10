@@ -29,7 +29,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="EmailBuddy API",
-    version="1.1.0",
+    version="1.2.0",
     description="Local-first multi-mailbox read-only aggregator (IMAP + Gmail OAuth2), hybrid triage & grounded AI briefing API",
     lifespan=lifespan,
 )
@@ -56,4 +56,4 @@ app.include_router(rules_router)
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "version": "1.1.0", "readonly_imap": True, "gmail_oauth": True}
+    return {"status": "ok", "version": "1.2.0", "readonly_imap": True, "gmail_oauth": True}

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 EmailCategory = Literal["action_required", "event_opportunity", "fyi", "noise"]
 NoiseType = Literal["otp", "promo", "subscription", "system"]
+EventSubtype = Literal["student_activity", "career_competition", "academic_lecture"]
 
 
 class EmailAnalysisResult(BaseModel):
@@ -51,6 +52,10 @@ class EmailAnalysisResult(BaseModel):
         default=None,
         description="仅当 category 为 noise 时填写：otp(验证码) | promo(广告推广) | subscription(自动订阅) | system(系统通知)",
     )
+    event_subtype: EventSubtype | None = Field(
+        default=None,
+        description="仅当 category 为 event_opportunity 时填写：student_activity(学生活动/社团/社会实践/心理团体/语言角/分享会) | career_competition(竞赛/黑客松/实习/求职宣讲) | academic_lecture(院系学术讲座/讲堂/Seminar/学术报告)",
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="1~3个简短中文标签",
@@ -72,6 +77,14 @@ class EmailAnalysisResult(BaseModel):
             return None
         v = value.strip().lower()
         return v if v in {"otp", "promo", "subscription", "system"} else None
+
+    @field_validator("event_subtype", mode="before")
+    @classmethod
+    def normalize_event_subtype(cls, value: object) -> str | None:
+        if not value or not isinstance(value, str):
+            return None
+        v = value.strip().lower()
+        return v if v in {"student_activity", "career_competition", "academic_lecture"} else None
 
     @field_validator("event_end_at", mode="before")
     @classmethod

@@ -29,6 +29,33 @@ PROMO_RE = re.compile(
     re.IGNORECASE,
 )
 
+RECALLED_SUBJECT_RE = re.compile(
+    r"^\s*(?:发件人已撤回邮件\s*[:：]|已撤回邮件\s*[:：]|recall\s*[:：]|message\s+recalled\s*[:：])",
+    re.IGNORECASE,
+)
+RECALLED_BODY_RE = re.compile(
+    r"(?:该邮件已经被发件人撤回|此邮件已被发件人撤回|has\s+recalled\s+the\s+message)",
+    re.IGNORECASE,
+)
+
+SYSTEM_RECEIPT_RULES: list[tuple[re.Pattern[str], str, str]] = [
+    (
+        re.compile(r"^\s*(?:企业微信邮箱登录提醒|微信企业邮箱登录提醒)\s*$", re.IGNORECASE),
+        "登录提醒",
+        "企业邮箱常规登录回执（0 Token 拦截）",
+    ),
+    (
+        re.compile(r"(?:您与.{1,40}共享了一些\s*Google\s*账号数据|You\s+shared\s+some\s+Google\s+Account\s+data\s+with)", re.IGNORECASE),
+        "授权回执",
+        "第三方 OAuth 授权共享回执（0 Token 拦截）",
+    ),
+    (
+        re.compile(r"(?:京东已收到您的订单|您的订单【\d+】已)", re.IGNORECASE),
+        "订单回执",
+        "电商平台自动订单回执（0 Token 拦截）",
+    ),
+]
+
 
 @dataclass
 class RuleMatchResult:
@@ -101,6 +128,18 @@ def evaluate_local_rules(
     body = (body_text or "").strip()
     combined = f"{subj}\n{body[:1200]}"
 
+    # 0. Recalled empty emails (MUST run before high-stakes guard because recalled subject keeps original keywords)
+    if RECALLED_SUBJECT_RE.search(subj) or (len(body) <= 200 and RECALLED_BODY_RE.search(body)):
+        return RuleMatchResult(
+            category="noise",
+            summary=f"发件人已撤回：{subj.replace('发件人已撤回邮件：', '').strip()[:70] or '原邮件内容不可见'}",
+            reason="已撤回空邮件（0 Token 拦截）",
+            triage_source="rule_recalled",
+            noise_type="system",
+            relevance_score=1,
+            tags=["已撤回"],
+        )
+
     # 1. Explicit VIP sender/domain rules always bypass Stage-1 blocking and go to LLM
     if match_vip_rule(sender_lower, rules) is not None:
         return None
@@ -121,6 +160,20 @@ def evaluate_local_rules(
 
     # High-recall safety guard: if high-stakes keywords appear, let LLM judge carefully.
     has_high_stakes = bool(HIGH_STAKES_GUARD_RE.search(combined))
+
+    # 2b. Deterministic routine machine receipts (login / OAuth share / e-commerce order confirmations)
+    if not has_high_stakes:
+        for pattern, tag_label, reason_text in SYSTEM_RECEIPT_RULES:
+            if pattern.search(subj):
+                return RuleMatchResult(
+                    category="noise",
+                    summary=subj[:85],
+                    reason=reason_text,
+                    triage_source="rule_system",
+                    noise_type="system",
+                    relevance_score=1,
+                    tags=[tag_label],
+                )
 
     # 3. Obvious one-time verification code / OTP emails
     if not has_high_stakes and len(body) <= 1500 and OTP_RE.search(combined):

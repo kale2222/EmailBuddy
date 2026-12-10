@@ -193,12 +193,6 @@ def analyze_pending_emails(
     vip_matches: dict[int, dict[str, Any]] = {}
 
     for item in items:
-        vip_rule = match_vip_rule(item.get("sender_email", ""), rules)
-        if vip_rule is not None:
-            vip_matches[item["id"]] = vip_rule
-            llm_items.append(item)
-            continue
-
         rule_hit = evaluate_local_rules(
             sender_email=item.get("sender_email", ""),
             sender_name=item.get("sender_name", ""),
@@ -218,7 +212,7 @@ def analyze_pending_emails(
                 event_location=None,
                 tags=rule_hit.tags,
                 model_used="local-rule",
-                prompt_version="rule-v0.3",
+                prompt_version="rule-v0.4",
                 token_usage={},
                 triage_source=rule_hit.triage_source,
                 noise_type=rule_hit.noise_type,
@@ -226,6 +220,9 @@ def analyze_pending_emails(
             )
             ok_count += 1
         else:
+            vip_rule = match_vip_rule(item.get("sender_email", ""), rules)
+            if vip_rule is not None:
+                vip_matches[item["id"]] = vip_rule
             llm_items.append(item)
 
     if on_progress and ok_count > 0:
@@ -361,6 +358,11 @@ def analyze_pending_emails(
                         token_usage=usage or {},
                         triage_source="llm",
                         noise_type=analysis.noise_type if analysis.category == "noise" else None,
+                        event_subtype=(
+                            analysis.event_subtype
+                            if analysis.category == "event_opportunity"
+                            else None
+                        ),
                         relevance_score=analysis.relevance_score,
                     )
                 ok_count += 1
@@ -445,12 +447,22 @@ def generate_briefing(
     briefing_repo = BriefingRepository(database)
     settings = SettingsRepository(database).get_all()
 
-    candidates = email_repo.list_emails(
+    raw_candidates = email_repo.list_emails(
         account_id=account_id,
         days=days,
+        hide_handled=True,
         exclude_noise=True,
         limit=60,
     )
+    fold_lectures = settings.get("fold_lectures", "true").lower() != "false"
+    candidates = [
+        item
+        for item in raw_candidates
+        if not (
+            fold_lectures
+            and (item.get("analysis") or {}).get("event_subtype") == "academic_lecture"
+        )
+    ]
 
     base_url = settings.get("ai_base_url", "").strip()
     model = settings.get("ai_model", "").strip()

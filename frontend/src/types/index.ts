@@ -1,5 +1,6 @@
 export type EmailCategory = "action_required" | "event_opportunity" | "fyi" | "noise";
 export type NoiseType = "otp" | "promo" | "subscription" | "system";
+export type EventSubtype = "student_activity" | "career_competition" | "academic_lecture";
 export type RuleType = "vip" | "block";
 export type BriefingScope = "today" | "week";
 export type TimeWindow = 1 | 7 | null;
@@ -13,6 +14,7 @@ export interface EmailAnalysis {
   event_location: string | null;
   triage_source?: string;
   noise_type?: NoiseType | null;
+  event_subtype?: EventSubtype | null;
   relevance_score?: number;
   tags: string[];
   model_used: string;
@@ -118,6 +120,7 @@ export interface AppSettings {
   user_preference_prompt: string;
   sync_days: number;
   auto_sync_interval_minutes: number;
+  fold_lectures?: boolean;
 }
 
 export interface BriefingHighlight {

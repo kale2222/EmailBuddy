@@ -75,6 +75,7 @@ export function SettingsModal({
   const [preference, setPreference] = useState("");
   const [syncDays, setSyncDays] = useState(7);
   const [autoSyncMin, setAutoSyncMin] = useState(15);
+  const [foldLectures, setFoldLectures] = useState(true);
   const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiSavedFlash, setAiSavedFlash] = useState(false);
 
@@ -96,6 +97,7 @@ export function SettingsModal({
       setPreference(settings.user_preference_prompt);
       setSyncDays(settings.sync_days || 7);
       setAutoSyncMin(settings.auto_sync_interval_minutes ?? 15);
+      setFoldLectures(settings.fold_lectures ?? true);
       setAiApiKey("");
     }
   }, [settings, open]);
@@ -210,6 +212,7 @@ export function SettingsModal({
         user_preference_prompt: preference,
         sync_days: syncDays,
         auto_sync_interval_minutes: autoSyncMin,
+        fold_lectures: foldLectures,
       });
       setAiApiKey("");
       setAiMsg({ ok: true, text: "AI 模型、同步策略与关注偏好已保存 ✓" });
@@ -674,14 +677,46 @@ export function SettingsModal({
                 </div>
               </div>
 
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5">
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={foldLectures}
+                    onChange={(e) => setFoldLectures(e.target.checked)}
+                    className="mt-0.5 rounded border-zinc-300"
+                  />
+                  <div>
+                    <div className="font-medium text-zinc-800">
+                      默认折叠「学术讲座」（展开时计算机 / AI 行业相关排在最前）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-zinc-500">
+                      开启后，「活动与机会」优先展示学生活动、竞赛与实习机会；各院系学术讲座统一收纳进折叠抽屉，也不会塞进顶部简报。
+                    </div>
+                  </div>
+                </label>
+              </div>
+
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-medium text-zinc-600">
                     我的自然语言关注偏好（直接决定 AI 如何四分类）
                   </label>
-                  {feedback && feedback.total_corrections > 0 && (
-                    <Badge variant="outline">已沉淀 {feedback.total_corrections} 条纠偏样本</Badge>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreference(
+                          "我是一名计算机/AI方向的高校学生，重点关注：学生活动与社团招募、竞赛/黑客松、实习与求职宣讲、导师邮件、课程作业与截止日期（DDL）、影响日常生活的紧急校园通知（如封楼/教务/奖学金/补助）；对常规学术讲座兴趣较低（其中仅计算机/AI/科技行业相关讲座相对值得关注，其他院系如生物/医药/材料类讲座请给低相关度）；请将已撤回邮件、验证码、营销广告、固定登录/授权/订单回执归入「已过滤噪音」。"
+                        )
+                      }
+                      className="cursor-pointer text-[11px] font-medium text-blue-600 hover:underline"
+                    >
+                      填入推荐学生偏好
+                    </button>
+                    {feedback && feedback.total_corrections > 0 && (
+                      <Badge variant="outline">已沉淀 {feedback.total_corrections} 条纠偏样本</Badge>
+                    )}
+                  </div>
                 </div>
                 <textarea
                   rows={4}

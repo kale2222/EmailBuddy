@@ -28,6 +28,7 @@ class ConfigBackupPayload(BaseModel):
     user_preference_prompt: str | None = None
     sync_days: int | None = Field(default=None, ge=1, le=60)
     auto_sync_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
+    fold_lectures: bool | None = None
     rules: list[BackupRuleItem] = Field(default_factory=list)
 
 
@@ -38,6 +39,7 @@ class SettingsUpdate(BaseModel):
     user_preference_prompt: str | None = None
     sync_days: int | None = Field(default=None, ge=1, le=60)
     auto_sync_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
+    fold_lectures: bool | None = None
 
 
 class AITestRequest(BaseModel):
@@ -57,6 +59,7 @@ def get_settings() -> dict:
         "user_preference_prompt": s.get("user_preference_prompt", ""),
         "sync_days": int(s.get("sync_days", "7") or "7"),
         "auto_sync_interval_minutes": int(s.get("auto_sync_interval_minutes", "15") or "15"),
+        "fold_lectures": s.get("fold_lectures", "true").lower() != "false",
     }
 
 
@@ -74,6 +77,8 @@ def update_settings(payload: SettingsUpdate) -> dict:
         settings_repo.set_value("sync_days", str(payload.sync_days))
     if payload.auto_sync_interval_minutes is not None:
         settings_repo.set_value("auto_sync_interval_minutes", str(payload.auto_sync_interval_minutes))
+    if payload.fold_lectures is not None:
+        settings_repo.set_value("fold_lectures", "true" if payload.fold_lectures else "false")
 
     return get_settings()
 
@@ -108,6 +113,7 @@ def export_config_backup() -> dict:
         "user_preference_prompt": s.get("user_preference_prompt", ""),
         "sync_days": int(s.get("sync_days", "7") or "7"),
         "auto_sync_interval_minutes": int(s.get("auto_sync_interval_minutes", "15") or "15"),
+        "fold_lectures": s.get("fold_lectures", "true").lower() != "false",
         "rules": [
             {"rule_type": r["rule_type"], "match_value": r["match_value"], "note": r["note"]}
             for r in rules
@@ -128,6 +134,8 @@ def import_config_backup(payload: ConfigBackupPayload) -> dict:
         settings_repo.set_value("sync_days", str(payload.sync_days))
     if payload.auto_sync_interval_minutes is not None:
         settings_repo.set_value("auto_sync_interval_minutes", str(payload.auto_sync_interval_minutes))
+    if payload.fold_lectures is not None:
+        settings_repo.set_value("fold_lectures", "true" if payload.fold_lectures else "false")
 
     imported_rules = 0
     for r in payload.rules:

@@ -48,7 +48,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3, 4, 5, 6]
+    assert applied_first == [1, 2, 3, 4, 5, 6, 7]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -57,13 +57,13 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3, 4, 5, 6]
+        assert versions == [1, 2, 3, 4, 5, 6, 7]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
         assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments", "thread_key", "notified_at"} <= email_cols
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}
         assert "synced_days" in acc_cols
         analysis_cols = {r["name"] for r in conn.execute("PRAGMA table_info(email_analyses)").fetchall()}
-        assert {"triage_source", "noise_type", "relevance_score"} <= analysis_cols
+        assert {"triage_source", "noise_type", "event_subtype", "relevance_score"} <= analysis_cols
 
 
 def test_repositories_time_filter_feedback_and_briefings(tmp_path: Path) -> None:
@@ -556,12 +556,131 @@ def test_gmail_mime_parsing_and_provider_factory(tmp_path: Path) -> None:
     assert isinstance(p2, GmailOAuthProvider)
 
 
+def test_v12_recalled_receipts_dedup_and_briefing_filtering(tmp_path: Path) -> None:
+    # 1. Recalled emails MUST be 0-token intercepted even when subject has high-stakes keywords like 讲座
+    hit_recalled = evaluate_local_rules(
+        sender_email="dept@sustech.edu.cn",
+        sender_name="计算机系",
+        subject="发件人已撤回邮件：【计算机系前沿讲座预告】12月11日AI讲座",
+        body_text="该邮件已经被发件人撤回。",
+        list_unsubscribe="",
+        rules=[],
+    )
+    assert hit_recalled is not None
+    assert hit_recalled.category == "noise"
+    assert hit_recalled.triage_source == "rule_recalled"
+    assert "已撤回" in hit_recalled.tags
+
+    # 2. Routine system receipts intercepted at 0 tokens
+    hit_login = evaluate_local_rules(
+        sender_email="notice@exmail.qq.com",
+        sender_name="企业微信邮箱",
+        subject="企业微信邮箱登录提醒",
+        body_text="您的账号在 Chrome 登录",
+        list_unsubscribe="",
+        rules=[],
+    )
+    assert hit_login is not None
+    assert hit_login.triage_source == "rule_system"
+
+    hit_oauth = evaluate_local_rules(
+        sender_email="no-reply@accounts.google.com",
+        sender_name="Google",
+        subject="您与“T3 Code”共享了一些 Google 账号数据",
+        body_text="已共享姓名和邮箱",
+        list_unsubscribe="",
+        rules=[],
+    )
+    assert hit_oauth is not None
+    assert hit_oauth.triage_source == "rule_system"
+
+    # 3. Campus event re-send / location-change update shares identical normalized thread_key
+    k1 = normalize_thread_subject("【讲座预告】药学院/医药所“特邀学术讲座系列”第35期（严俊 研究员，12月10日）")
+    k2 = normalize_thread_subject("【讲座地点变更】药学院/医药所“特邀学术讲座系列”第35期（复旦大学 严俊 研究员，12月10日）")
+    assert k1 == k2
+
+    # 4. Cross-account duplicate Google security alerts collapse in All view
+    test_db = Database(db_path=tmp_path / "v12.db")
+    test_db.init()
+    acc_repo = AccountRepository(test_db)
+    email_repo = EmailRepository(test_db)
+    acc_gmail = acc_repo.create(
+        name="谷歌邮箱",
+        email="me@gmail.com",
+        imap_host="imap.gmail.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password="enc",
+    )
+    acc_qq = acc_repo.create(
+        name="QQ 邮箱",
+        email="me@qq.com",
+        imap_host="imap.qq.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password="enc",
+    )
+    now = datetime.now(timezone.utc)
+    email_repo.insert_batch(
+        acc_gmail["id"],
+        [
+            RawEmail(
+                uid="g-alert",
+                message_id="<g-alert>",
+                sender_name="Google",
+                sender_email="no-reply@accounts.google.com",
+                subject="重要安全提醒",
+                received_at=now,
+                snippet="可疑活动",
+                body_text="可疑活动",
+                body_html="",
+            )
+        ],
+    )
+    email_repo.insert_batch(
+        acc_qq["id"],
+        [
+            RawEmail(
+                uid="q-alert",
+                message_id="<q-alert>",
+                sender_name="Google",
+                sender_email="no-reply@accounts.google.com",
+                subject="me@gmail.com 的重要安全提醒",
+                received_at=now - timedelta(seconds=20),
+                snippet="可疑活动",
+                body_text="可疑活动",
+                body_html="",
+            )
+        ],
+    )
+    all_items = email_repo.list_emails(account_id=None, days=7, group_threads=True)
+    assert len(all_items) == 1
+    assert all_items[0]["thread_count"] == 2
+
+    # 5. event_subtype schema validation
+    parsed = EmailAnalysisResult.model_validate(
+        {
+            "category": "event_opportunity",
+            "event_subtype": "academic_lecture",
+            "summary": "计算机学院 AI 伦理前沿讲座",
+            "reason": "AI方向学术讲座",
+            "relevance_score": 4,
+            "tags": ["AI讲座"],
+        }
+    )
+    assert parsed.event_subtype == "academic_lecture"
+
+
 def test_v11_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "1.1.0"
+        assert r_health.json()["version"] == "1.2.0"
         assert r_health.json()["gmail_oauth"] is True
+
+        r_settings = client.get("/api/settings")
+        assert r_settings.status_code == 200
+        assert isinstance(r_settings.json()["fold_lectures"], bool)
 
         r_presets = client.get("/api/accounts/presets")
         assert r_presets.status_code == 200

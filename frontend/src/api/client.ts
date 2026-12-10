@@ -77,6 +77,7 @@ export const api = {
     user_preference_prompt?: string;
     sync_days?: number;
     auto_sync_interval_minutes?: number;
+    fold_lectures?: boolean;
   }) => request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
   testAi: (payload: { ai_base_url: string; ai_api_key?: string; ai_model: string }) =>
     request<{ ok: boolean; message: string }>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(payload) }),

@@ -18,12 +18,19 @@ import {
   useUpdateEmailState,
 } from "./hooks/useEmailBuddy";
 import type { EmailCategory, EmailItem, RuleType, TimeWindow } from "./types";
-import { getTimeStatus, sortEmailsByTimeliness, sortEventsByRelevance } from "./utils/timeStatus";
+import {
+  getTimeStatus,
+  isAcademicLecture,
+  isCsTechLecture,
+  sortEmailsByTimeliness,
+  sortEventsByRelevance,
+  sortLecturesCsFirst,
+} from "./utils/timeStatus";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string; dot: string }> = [
-  { key: "action_required", title: "待办与截止", subtitle: "需要回复、提交材料或有明确 DDL", dot: "bg-red-500" },
-  { key: "event_opportunity", title: "活动与机会", subtitle: "校园讲座、比赛、宣讲会与实践机会", dot: "bg-violet-500" },
-  { key: "fyi", title: "值得了解", subtitle: "课程资料、常规通知与账单提醒", dot: "bg-sky-500" },
+  { key: "action_required", title: "待办与截止", subtitle: "未处理优先，已处理自动沉底", dot: "bg-red-500" },
+  { key: "event_opportunity", title: "活动与机会", subtitle: "学生活动与竞赛优先，学术讲座单独收纳", dot: "bg-violet-500" },
+  { key: "fyi", title: "值得了解", subtitle: "课程资料、校园通知与个人互动", dot: "bg-sky-500" },
 ];
 
 const TIME_WINDOWS: Array<{ value: TimeWindow; label: string }> = [
@@ -46,6 +53,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [hideHandled, setHideHandled] = useState(false);
   const [noiseExpanded, setNoiseExpanded] = useState(false);
+  const [lecturesExpanded, setLecturesExpanded] = useState(false);
   const [expiredEventsExpanded, setExpiredEventsExpanded] = useState(false);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission>(
     typeof Notification !== "undefined" ? Notification.permission : "denied"
@@ -260,6 +268,134 @@ export default function App() {
     );
   }
 
+  const foldLectures = settings?.fold_lectures ?? true;
+
+  function renderEventOpportunityContent(rawList: EmailItem[]) {
+    const activeAll = rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired");
+    const expiredEvents = sortEmailsByTimeliness(
+      rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+    );
+    const activeActivities = sortEventsByRelevance(activeAll.filter((e) => !isAcademicLecture(e)));
+    const activeLectures = sortLecturesCsFirst(activeAll.filter((e) => isAcademicLecture(e)));
+    const csLectureCount = activeLectures.filter((e) => isCsTechLecture(e)).length;
+
+    return (
+      <>
+        {activeActivities.length > 0 ? (
+          <div className="space-y-2">
+            {activeActivities.map((e) => (
+              <EmailCard
+                key={e.id}
+                email={e}
+                onOpen={(item) => setSelectedEmailId(item.id)}
+                onToggleHandled={handleToggleHandled}
+                onToggleStarred={handleToggleStarred}
+                onCorrectCategory={handleCorrectCategory}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
+            当前时间范围内暂无进行中的学生活动 / 竞赛 / 实习机会
+          </div>
+        )}
+
+        {activeLectures.length > 0 && (
+          <div className="mt-2.5">
+            {foldLectures ? (
+              <>
+                <button
+                  onClick={() => setLecturesExpanded((v) => !v)}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-violet-200/90 bg-violet-50/40 px-3.5 py-2 text-xs text-zinc-600 transition hover:bg-violet-50/80"
+                >
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {lecturesExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-violet-600" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-violet-600" />
+                    )}
+                    <span className="font-medium text-zinc-800">
+                      学术讲座（{activeLectures.length} 场）
+                    </span>
+                    <span className="text-zinc-500">
+                      · {csLectureCount > 0 ? `含 ${csLectureCount} 场计算机/AI 相关，已排最前` : "计算机/AI 相关优先"}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-zinc-400">
+                    {lecturesExpanded ? "收起" : "展开查看"}
+                  </span>
+                </button>
+                {lecturesExpanded && (
+                  <div className="mt-2 space-y-2">
+                    {activeLectures.map((e) => (
+                      <EmailCard
+                        key={e.id}
+                        email={e}
+                        onOpen={(item) => setSelectedEmailId(item.id)}
+                        onToggleHandled={handleToggleHandled}
+                        onToggleStarred={handleToggleStarred}
+                        onCorrectCategory={handleCorrectCategory}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between px-1 text-[11.5px] text-zinc-400">
+                  <span>学术讲座（{activeLectures.length} 场 · 计算机/AI 相关优先）</span>
+                </div>
+                {activeLectures.map((e) => (
+                  <EmailCard
+                    key={e.id}
+                    email={e}
+                    onOpen={(item) => setSelectedEmailId(item.id)}
+                    onToggleHandled={handleToggleHandled}
+                    onToggleStarred={handleToggleStarred}
+                    onCorrectCategory={handleCorrectCategory}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {expiredEvents.length > 0 && (
+          <div className="mt-2.5">
+            <button
+              onClick={() => setExpiredEventsExpanded((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
+            >
+              <span className="flex items-center gap-1.5">
+                {expiredEventsExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+                <span>已结束活动与讲座（{expiredEvents.length} 封）</span>
+              </span>
+              <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
+            </button>
+            {expiredEventsExpanded && (
+              <div className="mt-2 space-y-2">
+                {expiredEvents.map((e) => (
+                  <EmailCard
+                    key={e.id}
+                    email={e}
+                    onOpen={(item) => setSelectedEmailId(item.id)}
+                    onToggleHandled={handleToggleHandled}
+                    onToggleStarred={handleToggleStarred}
+                    onCorrectCategory={handleCorrectCategory}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
   const initialLoading = accountsLoading || (emailsLoading && emails.length === 0);
   const topNotice = banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
 
@@ -467,16 +603,14 @@ export default function App() {
                     {SECTION_META.map((sec) => {
                       const rawList = emails.filter((e) => e.analysis?.category === sec.key);
                       const isEvents = sec.key === "event_opportunity";
-                      const activeList = isEvents
-                        ? sortEventsByRelevance(
-                            rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
-                          )
-                        : sortEmailsByTimeliness(rawList);
-                      const expiredEvents = isEvents
-                        ? sortEmailsByTimeliness(
-                            rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
-                          )
-                        : [];
+                      const activeList = isEvents ? [] : sortEmailsByTimeliness(rawList);
+                      const headerCount = isEvents
+                        ? rawList.filter(
+                            (e) =>
+                              getTimeStatus(e.analysis?.event_end_at).kind !== "expired" &&
+                              !isAcademicLecture(e)
+                          ).length
+                        : activeList.length;
 
                       return (
                         <section key={sec.key}>
@@ -484,11 +618,13 @@ export default function App() {
                             <div className="flex items-center gap-2">
                               <span className={`h-2 w-2 rounded-full ${sec.dot}`} />
                               <h2 className="text-sm font-semibold text-zinc-900">{sec.title}</h2>
-                              <span className="text-xs tabular-nums text-zinc-400">{activeList.length}</span>
+                              <span className="text-xs tabular-nums text-zinc-400">{headerCount}</span>
                             </div>
                             <span className="text-xs text-zinc-400">{sec.subtitle}</span>
                           </div>
-                          {activeList.length > 0 ? (
+                          {isEvents ? (
+                            renderEventOpportunityContent(rawList)
+                          ) : activeList.length > 0 ? (
                             <div className="space-y-2">
                               {activeList.map((e) => (
                                 <EmailCard
@@ -504,39 +640,6 @@ export default function App() {
                           ) : (
                             <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
                               当前时间范围内暂无进行中的「{sec.title}」邮件
-                            </div>
-                          )}
-
-                          {isEvents && expiredEvents.length > 0 && (
-                            <div className="mt-2.5">
-                              <button
-                                onClick={() => setExpiredEventsExpanded((v) => !v)}
-                                className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
-                              >
-                                <span className="flex items-center gap-1.5">
-                                  {expiredEventsExpanded ? (
-                                    <ChevronDown className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>已结束活动（{expiredEvents.length} 封）</span>
-                                </span>
-                                <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
-                              </button>
-                              {expiredEventsExpanded && (
-                                <div className="mt-2 space-y-2">
-                                  {expiredEvents.map((e) => (
-                                    <EmailCard
-                                      key={e.id}
-                                      email={e}
-                                      onOpen={(item) => setSelectedEmailId(item.id)}
-                                      onToggleHandled={handleToggleHandled}
-                                      onToggleStarred={handleToggleStarred}
-                                      onCorrectCategory={handleCorrectCategory}
-                                    />
-                                  ))}
-                                </div>
-                              )}
                             </div>
                           )}
                         </section>
@@ -568,12 +671,26 @@ export default function App() {
                     {/* Transparent Auditable Noise Queue */}
                     {(() => {
                       const noiseEmails = emails.filter((e) => e.analysis?.category === "noise");
-                      const clusterMap: Record<string, number> = { otp: 0, promo: 0, subscription: 0, system: 0 };
+                      const clusterMap: Record<string, number> = {
+                        recalled: 0,
+                        otp: 0,
+                        promo: 0,
+                        subscription: 0,
+                        system: 0,
+                      };
                       noiseEmails.forEach((e) => {
-                        const nt = e.analysis?.noise_type || "system";
-                        clusterMap[nt] = (clusterMap[nt] || 0) + 1;
+                        const isRecalled =
+                          e.analysis?.triage_source === "rule_recalled" ||
+                          (e.analysis?.tags || []).includes("已撤回");
+                        if (isRecalled) {
+                          clusterMap.recalled += 1;
+                        } else {
+                          const nt = e.analysis?.noise_type || "system";
+                          clusterMap[nt] = (clusterMap[nt] || 0) + 1;
+                        }
                       });
                       const clusterLabels = [
+                        clusterMap.recalled > 0 ? `已撤回 ${clusterMap.recalled}` : null,
                         clusterMap.promo > 0 ? `广告推广 ${clusterMap.promo}` : null,
                         clusterMap.otp > 0 ? `验证码 ${clusterMap.otp}` : null,
                         clusterMap.subscription > 0 ? `自动订阅 ${clusterMap.subscription}` : null,
@@ -622,6 +739,12 @@ export default function App() {
                         </section>
                       );
                     })()}
+                  </div>
+                ) : activeView === "event_opportunity" ? (
+                  <div>
+                    {renderEventOpportunityContent(
+                      emails.filter((e) => e.analysis?.category === "event_opportunity")
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2">
