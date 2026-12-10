@@ -66,3 +66,7 @@
 - **邮箱接入解耦**：所有邮箱同步逻辑必须通过 `providers/` 下的抽象基类（如 `MailProvider`）实现，确保后续新增 Gmail OAuth2 / Outlook OAuth2 时不影响同步主流程。
 - **AI 模块解耦**：`agent/` 目录保持独立清晰的输入/输出 Schema（Pydantic），MVP 先采用「本地规则分流 + LLM 结构化输出」，后续可无痛切换为 LangGraph / ReAct / Tool-Calling Agent。
 - **先验证再交付**：每次功能改动后运行相关测试或启动检查，确保前后端均可正常运行后再提交。
+
+### 3.5 前端视觉与交互规范（必须遵守）
+- 凡涉及前端页面修改或新增功能界面（包括未来 v2.0 Agent 侧边栏），**动代码前必须先阅读并严格遵循 [docs/DESIGN.md](docs/DESIGN.md)**。
+- 坚持「暖纸晨报（Warm Editorial）」体系（`#FCFBF9` / `#F5F3EE` / `#1C1917` / `#1E5643`），严禁引入 `violet` 紫色、`<Sparkles />` 图标、卡片套卡片与列表药丸徽章堆砌，复用 `frontend/src/components/ui/` 与 `ProviderIcon.tsx` 统一原语。
