@@ -119,13 +119,35 @@ class IMAPProvider(MailProvider):
             # EXAMINE guarantees protocol-level read-only access
             mb.folder.set("INBOX", readonly=True)
 
+            # Fast path (0.05s): if UIDNEXT hasn't advanced past last_uid + 1, there are 0 new emails.
             if last_uid and last_uid > 0:
-                criteria = AND(uid=f"{last_uid + 1}:*", date_gte=since_date)
+                try:
+                    status = mb.folder.status("INBOX")
+                    uidnext = status.get("UIDNEXT")
+                    if uidnext is not None and int(uidnext) <= last_uid + 1:
+                        return []
+                except Exception:
+                    pass
+
+            # Fetch only lightweight UID list first (QQ/Exmail IMAP servers often ignore UID/SINCE search filters).
+            raw_uids = mb.uids(AND(date_gte=since_date))
+            if not raw_uids:
+                return []
+
+            numeric_uids = sorted(
+                (int(u) for u in raw_uids if str(u).isdigit()),
+                reverse=True,
+            )
+            if last_uid and last_uid > 0:
+                target_uids = [str(u) for u in numeric_uids if u > last_uid][:150]
             else:
-                criteria = AND(date_gte=since_date)
+                target_uids = [str(u) for u in numeric_uids][:150]
+
+            if not target_uids:
+                return []
 
             older_streak = 0
-            for msg in mb.fetch(criteria, mark_seen=False, reverse=True, limit=150):
+            for msg in mb.fetch(AND(uid=",".join(target_uids)), mark_seen=False, reverse=True):
                 uid_str = str(msg.uid or "")
                 if not uid_str:
                     continue
