@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
@@ -27,7 +28,12 @@ class EmailAnalysisResult(BaseModel):
     event_time: str | None = Field(
         default=None,
         max_length=80,
-        description="提取出的活动时间或截止日期（无则为 null）",
+        description="给人看的可读活动时间或截止日期（无则为 null）",
+    )
+    event_end_at: str | None = Field(
+        default=None,
+        max_length=64,
+        description="精确的 ISO-8601 时间戳（如 2026-12-09T14:00:00+08:00），用于动态判断是否过期；无明确日期则为 null",
     )
     event_location: str | None = Field(
         default=None,
@@ -38,6 +44,26 @@ class EmailAnalysisResult(BaseModel):
         default_factory=list,
         description="1~3个简短中文标签",
     )
+
+    @field_validator("event_end_at", mode="before")
+    @classmethod
+    def normalize_event_end_at(cls, value: object) -> str | None:
+        if not value or not isinstance(value, str):
+            return None
+        s = value.strip()
+        if not s or s.lower() in {"null", "none", "n/a"}:
+            return None
+        # Date-only string YYYY-MM-DD -> end of that day in +08:00
+        if len(s) == 10 and s[4] == "-" and s[7] == "-":
+            s = f"{s}T23:59:59+08:00"
+        # Missing timezone -> assume +08:00 (China Standard Time)
+        if "T" in s and "+" not in s[10:] and "Z" not in s and "-" not in s[10:]:
+            s = f"{s}+08:00"
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt.isoformat()
+        except ValueError:
+            return None
 
     @field_validator("tags", mode="before")
     @classmethod

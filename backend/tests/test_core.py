@@ -81,6 +81,7 @@ def test_extract_json_and_pydantic_schema() -> None:
       "summary": "导师要求周四前提交修改后的开题报告。",
       "reason": "来自导师且有明确截止时间",
       "event_time": "周四 18:00",
+      "event_end_at": "2026-12-12T18:00:00",
       "event_location": null,
       "tags": ["导师邮件", "论文开题", "DDL", "多余标签会被截断"]
     }
@@ -88,7 +89,26 @@ def test_extract_json_and_pydantic_schema() -> None:
     raw = extract_json_object(fenced)
     parsed = EmailAnalysisResult.model_validate(raw)
     assert parsed.category == "action_required"
+    assert parsed.event_end_at == "2026-12-12T18:00:00+08:00"
     assert len(parsed.tags) == 3
+
+    date_only = EmailAnalysisResult.model_validate(
+        {
+            "category": "event_opportunity",
+            "summary": "校园黑客松活动",
+            "event_end_at": "2026-12-14",
+        }
+    )
+    assert date_only.event_end_at == "2026-12-14T23:59:59+08:00"
+
+    bad_date = EmailAnalysisResult.model_validate(
+        {
+            "category": "fyi",
+            "summary": "常规通知",
+            "event_end_at": "not-a-date",
+        }
+    )
+    assert bad_date.event_end_at is None
 
 
 def test_html_clean_and_snippet() -> None:

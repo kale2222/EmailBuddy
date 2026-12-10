@@ -6,6 +6,7 @@ import { EmailDrawer } from "./components/EmailDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar, type ViewFilter } from "./components/Sidebar";
 import type { Account, AppSettings, EmailCategory, EmailItem } from "./types";
+import { getTimeStatus, sortEmailsByTimeliness } from "./utils/timeStatus";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string; dot: string }> = [
   { key: "action_required", title: "待办与截止", subtitle: "需要回复、提交材料或有明确 DDL", dot: "bg-red-500" },
@@ -25,6 +26,7 @@ export default function App() {
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [hideHandled, setHideHandled] = useState(false);
   const [noiseExpanded, setNoiseExpanded] = useState(false);
+  const [expiredEventsExpanded, setExpiredEventsExpanded] = useState(false);
 
   const [drawerEmail, setDrawerEmail] = useState<EmailItem | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
@@ -139,8 +141,10 @@ export default function App() {
   }
 
   const visibleFiltered = useMemo(() => {
-    if (activeView === "starred") return emails.filter((e) => e.is_starred);
-    if (activeView !== "all") return emails.filter((e) => e.analysis?.category === activeView);
+    if (activeView === "starred") return sortEmailsByTimeliness(emails.filter((e) => e.is_starred));
+    if (activeView !== "all") {
+      return sortEmailsByTimeliness(emails.filter((e) => e.analysis?.category === activeView));
+    }
     return emails;
   }, [emails, activeView]);
 
@@ -258,20 +262,29 @@ export default function App() {
             ) : activeView === "all" ? (
               <div className="space-y-7">
                 {SECTION_META.map((sec) => {
-                  const list = emails.filter((e) => e.analysis?.category === sec.key);
+                  const rawList = emails.filter((e) => e.analysis?.category === sec.key);
+                  const list = sortEmailsByTimeliness(rawList);
+                  const isEvents = sec.key === "event_opportunity";
+                  const activeList = isEvents
+                    ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired")
+                    : list;
+                  const expiredEvents = isEvents
+                    ? list.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+                    : [];
+
                   return (
                     <section key={sec.key}>
                       <div className="mb-2.5 flex items-baseline justify-between">
                         <div className="flex items-center gap-2">
                           <span className={`h-2 w-2 rounded-full ${sec.dot}`} />
                           <h2 className="text-sm font-semibold text-zinc-900">{sec.title}</h2>
-                          <span className="text-xs tabular-nums text-zinc-400">{list.length}</span>
+                          <span className="text-xs tabular-nums text-zinc-400">{activeList.length}</span>
                         </div>
                         <span className="text-xs text-zinc-400">{sec.subtitle}</span>
                       </div>
-                      {list.length > 0 ? (
+                      {activeList.length > 0 ? (
                         <div className="space-y-2">
-                          {list.map((e) => (
+                          {activeList.map((e) => (
                             <EmailCard
                               key={e.id}
                               email={e}
@@ -283,7 +296,39 @@ export default function App() {
                         </div>
                       ) : (
                         <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
-                          暂无「{sec.title}」邮件
+                          暂无进行中的「{sec.title}」邮件
+                        </div>
+                      )}
+
+                      {isEvents && expiredEvents.length > 0 && (
+                        <div className="mt-2.5">
+                          <button
+                            onClick={() => setExpiredEventsExpanded((v) => !v)}
+                            className="flex w-full items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              {expiredEventsExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                              <span>已结束活动（{expiredEvents.length} 封）</span>
+                            </span>
+                            <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
+                          </button>
+                          {expiredEventsExpanded && (
+                            <div className="mt-2 space-y-2">
+                              {expiredEvents.map((e) => (
+                                <EmailCard
+                                  key={e.id}
+                                  email={e}
+                                  onOpen={handleOpenEmail}
+                                  onToggleHandled={handleToggleHandled}
+                                  onToggleStarred={handleToggleStarred}
+                                />
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </section>

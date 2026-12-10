@@ -124,8 +124,9 @@ def sync_accounts(
 def analyze_pending_emails(
     database: Database = db,
     include_failed: bool = False,
-    limit: int = 200,
-    max_workers: int = 6,
+    force_all: bool = False,
+    limit: int | None = None,
+    max_workers: int | None = None,
 ) -> tuple[int, int, str | None]:
     settings = database.get_settings()
     base_url = settings.get("ai_base_url", "").strip()
@@ -138,21 +139,37 @@ def analyze_pending_emails(
     if not base_url or not model or (not api_key and not is_local_ollama):
         return 0, 0, "尚未配置 AI API Key 或模型地址，已跳过 AI 分析（仍可查看原邮件）"
 
-    statuses = ("pending", "failed") if include_failed else ("pending",)
-    placeholders = ",".join("?" for _ in statuses)
+    # Adaptive concurrency: 16 workers for cloud APIs (DeepSeek/OpenAI/Qwen), 2 for local Ollama.
+    effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 16)
+
     with database.connect() as conn:
-        rows = conn.execute(
-            f"""
-            SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
-                   a.name AS account_name
-            FROM emails e
-            JOIN accounts a ON a.id = e.account_id
-            WHERE e.analysis_status IN ({placeholders})
-            ORDER BY e.received_at DESC
-            LIMIT ?
-            """,
-            (*statuses, limit),
-        ).fetchall()
+        if force_all:
+            sql = """
+                SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
+                       a.name AS account_name
+                FROM emails e
+                JOIN accounts a ON a.id = e.account_id
+                ORDER BY e.received_at DESC
+            """
+            params: tuple[Any, ...] = ()
+        else:
+            statuses = ("pending", "failed") if include_failed else ("pending",)
+            placeholders = ",".join("?" for _ in statuses)
+            sql = f"""
+                SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at, e.body_text,
+                       a.name AS account_name
+                FROM emails e
+                JOIN accounts a ON a.id = e.account_id
+                WHERE e.analysis_status IN ({placeholders})
+                ORDER BY e.received_at DESC
+            """
+            params = statuses
+
+        if limit is not None and limit > 0:
+            sql += " LIMIT ?"
+            params = (*params, limit)
+
+        rows = conn.execute(sql, params).fetchall()
 
     if not rows:
         return 0, 0, None
@@ -182,7 +199,7 @@ def analyze_pending_emails(
     ok_count = 0
     fail_count = 0
 
-    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(items)))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(effective_workers, len(items)))) as pool:
         futures = [pool.submit(_run_one, item) for item in items]
         for fut in as_completed(futures):
             email_id, analysis, usage, err = fut.result()
@@ -193,6 +210,7 @@ def analyze_pending_emails(
                     summary=analysis.summary,
                     reason=analysis.reason,
                     event_time=analysis.event_time,
+                    event_end_at=analysis.event_end_at,
                     event_location=analysis.event_location,
                     tags=analysis.tags,
                     model_used=model,

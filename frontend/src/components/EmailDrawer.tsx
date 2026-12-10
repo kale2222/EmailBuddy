@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import DOMPurify from "dompurify";
-import { Check, Clock, MapPin, Sparkles, Star, X } from "lucide-react";
+import { Check, Clock, MapPin, Sparkles, Star, X, AlertTriangle } from "lucide-react";
 import type { EmailItem } from "../types";
+import { getTimeStatus } from "../utils/timeStatus";
 
 interface EmailDrawerProps {
   email: EmailItem | null;
@@ -38,6 +39,7 @@ export function EmailDrawer({
   if (!email) return null;
 
   const hasHtml = Boolean(safeHtml.trim());
+  const timeStatus = getTimeStatus(email.analysis?.event_end_at);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-zinc-950/25 backdrop-blur-[1px]" onClick={onClose}>
@@ -79,10 +81,25 @@ export function EmailDrawer({
               )}
               {(email.analysis.event_time || email.analysis.event_location) && (
                 <div className="mt-2.5 flex flex-wrap gap-2">
+                  {timeStatus.kind === "expired" && email.analysis.category === "action_required" && !email.is_handled && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-700 ring-1 ring-inset ring-orange-200">
+                      <AlertTriangle className="h-3 w-3" />
+                      已过时间 · 请确认是否已完成或需跟进
+                    </span>
+                  )}
                   {email.analysis.event_time && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${
+                        timeStatus.kind === "expired"
+                          ? "bg-zinc-100 text-zinc-500 ring-zinc-200 line-through"
+                          : timeStatus.kind === "urgent"
+                            ? "bg-red-50 text-red-700 ring-red-200"
+                            : "bg-amber-50 text-amber-800 ring-amber-200"
+                      }`}
+                    >
                       <Clock className="h-3 w-3" />
                       {email.analysis.event_time}
+                      {timeStatus.kind === "urgent" && timeStatus.badgeText && ` · ${timeStatus.badgeText}`}
                     </span>
                   )}
                   {email.analysis.event_location && (

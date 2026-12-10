@@ -52,6 +52,7 @@ def _serialize_email(row, include_body: bool = False) -> dict:
                 "summary": row["summary"],
                 "reason": row["reason"],
                 "event_time": row["event_time"],
+                "event_end_at": row["event_end_at"],
                 "event_location": row["event_location"],
                 "tags": tags,
                 "model_used": row["model_used"],
@@ -92,7 +93,7 @@ def list_emails(
             SELECT e.*,
                    a.name AS account_name,
                    a.email AS account_email,
-                   ea.category, ea.summary, ea.reason, ea.event_time,
+                   ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
                    ea.event_location, ea.tags_json, ea.model_used
             FROM emails e
             JOIN accounts a ON a.id = e.account_id
@@ -115,7 +116,7 @@ def get_email_detail(email_id: int) -> dict:
             SELECT e.*,
                    a.name AS account_name,
                    a.email AS account_email,
-                   ea.category, ea.summary, ea.reason, ea.event_time,
+                   ea.category, ea.summary, ea.reason, ea.event_time, ea.event_end_at,
                    ea.event_location, ea.tags_json, ea.model_used
             FROM emails e
             JOIN accounts a ON a.id = e.account_id
@@ -158,8 +159,12 @@ def trigger_sync(payload: SyncRequest | None = None) -> dict:
 
 
 @router.post("/reanalyze")
-def reanalyze_emails() -> dict:
-    ok, failed, skipped = analyze_pending_emails(database=db, include_failed=True)
+def reanalyze_emails(force_all: bool = Query(default=False)) -> dict:
+    ok, failed, skipped = analyze_pending_emails(
+        database=db,
+        include_failed=True,
+        force_all=force_all,
+    )
     return {
         "analyzed_ok": ok,
         "analyzed_failed": failed,

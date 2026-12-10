@@ -5,6 +5,7 @@ export interface EmailAnalysis {
   summary: string;
   reason: string;
   event_time: string | null;
+  event_end_at: string | null;
   event_location: string | null;
   tags: string[];
   model_used: string;

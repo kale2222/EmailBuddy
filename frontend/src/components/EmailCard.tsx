@@ -1,5 +1,6 @@
-import { Check, Clock, MapPin, Star, AlertCircle } from "lucide-react";
+import { Check, Clock, MapPin, Star, AlertCircle, AlertTriangle } from "lucide-react";
 import type { EmailCategory, EmailItem } from "../types";
+import { getTimeStatus } from "../utils/timeStatus";
 
 interface EmailCardProps {
   email: EmailItem;
@@ -28,12 +29,20 @@ function formatTime(iso: string): string {
 export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: EmailCardProps) {
   const analysis = email.analysis;
   const dotClass = analysis ? DOT_MAP[analysis.category] : "bg-amber-400";
+  const timeStatus = getTimeStatus(analysis?.event_end_at);
+  const isExpired = timeStatus.kind === "expired";
+  const isExpiredUnhandledAction =
+    isExpired && analysis?.category === "action_required" && !email.is_handled;
 
   return (
     <article
       onClick={() => onOpen(email)}
-      className={`group relative cursor-pointer rounded-xl border border-zinc-200/80 bg-white px-4 py-3.5 transition hover:border-zinc-300 hover:shadow-[0_2px_12px_rgba(0,0,0,0.04)] ${
-        email.is_handled ? "opacity-55" : ""
+      className={`group relative cursor-pointer rounded-xl border px-4 py-3.5 transition hover:border-zinc-300 hover:shadow-[0_2px_12px_rgba(0,0,0,0.04)] ${
+        email.is_handled
+          ? "border-zinc-200/70 bg-white opacity-55"
+          : isExpired
+            ? "border-zinc-200/70 bg-zinc-50/75 opacity-80"
+            : "border-zinc-200/80 bg-white"
       }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -78,10 +87,27 @@ export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: E
           {/* Pills & Reason */}
           {analysis && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {isExpiredUnhandledAction && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11.5px] font-medium text-orange-700 ring-1 ring-inset ring-orange-200/80">
+                  <AlertTriangle className="h-3 w-3" />
+                  已过时间 · 待确认处理
+                </span>
+              )}
               {analysis.event_time && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200/70">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset ${
+                    timeStatus.kind === "expired"
+                      ? "bg-zinc-100 text-zinc-500 ring-zinc-200/80 line-through"
+                      : timeStatus.kind === "urgent"
+                        ? "bg-red-50 text-red-700 ring-red-200/80"
+                        : "bg-amber-50 text-amber-800 ring-amber-200/70"
+                  }`}
+                >
                   <Clock className="h-3 w-3" />
                   {analysis.event_time}
+                  {timeStatus.kind === "urgent" && timeStatus.badgeText && (
+                    <span className="ml-0.5 font-semibold">· {timeStatus.badgeText}</span>
+                  )}
                 </span>
               )}
               {analysis.event_location && (

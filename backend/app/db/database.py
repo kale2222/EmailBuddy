@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS email_analyses (
     summary TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
     event_time TEXT,
+    event_end_at TEXT,
     event_location TEXT,
     tags_json TEXT NOT NULL DEFAULT '[]',
     model_used TEXT NOT NULL DEFAULT '',
@@ -99,6 +100,13 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Idempotent migration for v0.1 -> v0.1.1 (event_end_at)
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(email_analyses)").fetchall()
+            }
+            if "event_end_at" not in cols:
+                conn.execute("ALTER TABLE email_analyses ADD COLUMN event_end_at TEXT")
             now = utc_now_iso()
             defaults = {
                 "ai_base_url": DEFAULT_AI_BASE_URL,
@@ -154,20 +162,22 @@ class Database:
         model_used: str,
         prompt_version: str,
         token_usage: dict[str, Any],
+        event_end_at: str | None = None,
     ) -> None:
         now = utc_now_iso()
         with self.connect() as conn:
             conn.execute(
                 """
                 INSERT INTO email_analyses (
-                    email_id, category, summary, reason, event_time, event_location,
+                    email_id, category, summary, reason, event_time, event_end_at, event_location,
                     tags_json, model_used, prompt_version, token_usage_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(email_id) DO UPDATE SET
                     category = excluded.category,
                     summary = excluded.summary,
                     reason = excluded.reason,
                     event_time = excluded.event_time,
+                    event_end_at = excluded.event_end_at,
                     event_location = excluded.event_location,
                     tags_json = excluded.tags_json,
                     model_used = excluded.model_used,
@@ -181,6 +191,7 @@ class Database:
                     summary,
                     reason,
                     event_time,
+                    event_end_at,
                     event_location,
                     json.dumps(tags, ensure_ascii=False),
                     model_used,

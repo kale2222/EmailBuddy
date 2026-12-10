@@ -9,26 +9,29 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime
 from typing import Any
 
 from openai import OpenAI
 
 from app.agent.schemas import EmailAnalysisResult
 
-PROMPT_VERSION = "v0.1-4tier"
+PROMPT_VERSION = "v0.1.1-time-aware"
 MAX_BODY_CHARS = 3600
+WEEKDAYS_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
 SYSTEM_PROMPT = """你是 EmailBuddy，用户的个人 AI 邮件分流伙伴。
 你的任务是根据用户的关注偏好，将每封邮件准确归入以下 4 个行动意图分类之一，并输出严格的 JSON：
 
-1. "action_required"（待办与截止）：需要用户回复、提交材料、确认信息、缴费、完成作业，或包含明确个人截止日期（DDL）的邮件。
+1. "action_required"（待办与截止）：需要用户回复、提交材料、确认信息、参加面试/笔试、缴费、完成作业，或包含明确个人截止日期（DDL）的邮件。
 2. "event_opportunity"（活动与机会）：校园活动、学术讲座、宣讲会、竞赛/黑客松、实习/科研招募、社团活动等值得参加的机会。
 3. "fyi"（值得了解）：课程资料更新、导师/学院常规群发通知、账单提醒、重要系统变更等无需立即行动但值得知晓的信息。
 4. "noise"（已过滤噪音）：一次性验证码、商业营销广告、促销推广、无实质内容的平台自动提醒或订阅推送。
 
-【核心原则 — 高召回优先】
-- 漏判重要邮件的代价远高于误报噪音。若邮件可能与导师、教务、考试、补助、截止日期或校园重要活动相关，宁可归入 action_required 或 event_opportunity，绝不要误判为 noise。
-- 严格基于邮件原文提取时间与地点，不要编造任何原文中不存在的日期、时间或地点；若原文未提及，请填 null。
+【核心原则 — 高召回 + 精确时间】
+- 漏判重要邮件的代价远高于误报噪音。若邮件可能与导师、面试、教务、考试、补助、截止日期或校园重要活动相关，宁可归入 action_required 或 event_opportunity，绝不要误判为 noise。
+- 即使面试/截止时间或活动时间已经过去，也请保持其真实语义分类（如 action_required / event_opportunity），不要仅仅因为已过期就归入 noise；系统会根据你提取的 event_end_at 自动做过期提醒与降权。
+- 结合邮件的「发送时间」和「当前时间」推算相对日期（如“明天下午2点”“本周五前”），给出精确的 ISO-8601 时间戳 event_end_at（若为时间段取结束时间，若仅有日期取当天 23:59:59+08:00）；绝不编造原文中不存在的时间，没有则填 null。
 - 仅输出合法 JSON 对象，不要包含任何 Markdown 代码块或额外解释。
 
 JSON 字段要求：
@@ -36,7 +39,8 @@ JSON 字段要求：
   "category": "action_required | event_opportunity | fyi | noise",
   "summary": "20~50字中文一句话摘要",
   "reason": "10~25字极简分流理由",
-  "event_time": "提取出的活动时间或截止日期，无则为 null",
+  "event_time": "给人看的简明活动时间或截止日期（如 12月9日 14:00），无则为 null",
+  "event_end_at": "ISO-8601 精确时间戳（如 2026-12-09T14:00:00+08:00），无明确日期则为 null",
   "event_location": "提取出的地点或系统名称，无则为 null",
   "tags": ["1到3个简短中文标签"]
 }"""
@@ -104,13 +108,16 @@ class EmailAnalyzer:
         user_preference: str,
         max_retries: int = 2,
     ) -> tuple[EmailAnalysisResult, dict[str, Any]]:
+        now_local = datetime.now().astimezone()
+        now_str = f"{now_local.strftime('%Y-%m-%d %H:%M')} ({WEEKDAYS_ZH[now_local.weekday()]}, {now_local.strftime('%z')})"
         truncated_body = (body_text or "").strip()[:MAX_BODY_CHARS]
         user_prompt = (
+            f"【当前系统时间】\n{now_str}\n\n"
             f"【用户关注偏好】\n{user_preference.strip()}\n\n"
             f"【待分析邮件】\n"
             f"来源邮箱：{account_name}\n"
             f"发件人：{sender}\n"
-            f"时间：{received_at}\n"
+            f"邮件发送时间：{received_at}\n"
             f"主题：{subject}\n"
             f"正文：\n{truncated_body or '(正文为空)'}"
         )
