@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,9 +20,17 @@ from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.feedback_repo import FeedbackRepository
 from app.db.repositories.job_repo import SyncJobRepository
 from app.db.repositories.rule_repo import RuleRepository
+from app.db.repositories.settings_repo import SettingsRepository
 from app.main import app
 from app.providers.base import RawEmail
-from app.providers.imap_provider import html_to_clean_text, make_snippet
+from app.providers.factory import build_mail_provider
+from app.providers.gmail_provider import (
+    GmailOAuthProvider,
+    build_google_auth_url,
+    parse_gmail_message,
+    serialize_token_json,
+)
+from app.providers.imap_provider import IMAPProvider, html_to_clean_text, make_snippet
 from app.services.rule_engine import evaluate_local_rules
 
 
@@ -393,15 +402,86 @@ def test_threading_search_and_notifications(tmp_path: Path) -> None:
     assert email_repo.list_unnotified_urgent(hours=24) == []
 
 
-def test_v10_api_endpoints() -> None:
+def test_gmail_mime_parsing_and_provider_factory(tmp_path: Path) -> None:
+    b64_text = base64.urlsafe_b64encode("你好，周五 15:00 面试".encode("utf-8")).decode("ascii")
+    raw_msg = {
+        "id": "19a8bc001234",
+        "internalDate": "1796880000000",
+        "snippet": "你好，周五 15:00 面试",
+        "payload": {
+            "headers": [
+                {"name": "Subject", "value": "Re: Google Interview Invitation"},
+                {"name": "From", "value": "Recruiter <hr@google.com>"},
+                {"name": "Message-ID", "value": "<msg-1@mail.gmail.com>"},
+                {"name": "In-Reply-To", "value": "<msg-0@mail.gmail.com>"},
+                {"name": "List-Unsubscribe", "value": "<mailto:unsub@google.com>"},
+            ],
+            "parts": [
+                {"mimeType": "text/plain", "body": {"data": b64_text}},
+                {"mimeType": "application/pdf", "filename": "schedule.pdf", "body": {"attachmentId": "att-1"}},
+            ],
+        },
+    }
+    parsed = parse_gmail_message(raw_msg)
+    assert parsed.uid == "19a8bc001234"
+    assert parsed.sender_email == "hr@google.com"
+    assert parsed.sender_name == "Recruiter"
+    assert "周五 15:00 面试" in parsed.body_text
+    assert parsed.has_attachments is True
+    assert parsed.in_reply_to == "<msg-0@mail.gmail.com>"
+
+    url = build_google_auth_url(
+        client_id="cid-123", redirect_uri="http://127.0.0.1:8000/cb", state="st-1"
+    )
+    assert "gmail.readonly" in url
+    assert "access_type=offline" in url
+
+    # Factory switches cleanly between IMAPProvider and GmailOAuthProvider
+    test_db = Database(db_path=tmp_path / "factory.db")
+    test_db.init()
+    cipher = SecretCipher(key_path=tmp_path / "k.key")
+    SettingsRepository(test_db).set_value("gmail_oauth_client_id", "cid-123")
+    SettingsRepository(test_db).set_value(
+        "gmail_oauth_client_secret_encrypted", cipher.encrypt("csec-456")
+    )
+    acc_repo = AccountRepository(test_db)
+    imap_acc = acc_repo.create(
+        name="QQ",
+        email="a@qq.com",
+        imap_host="imap.qq.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password=cipher.encrypt("pwd"),
+    )
+    gmail_acc = acc_repo.upsert_gmail_oauth(
+        name="我的 Gmail",
+        email="me@gmail.com",
+        encrypted_token_json=cipher.encrypt(
+            serialize_token_json({"access_token": "at", "refresh_token": "rt", "expires_at": 9999999999})
+        ),
+    )
+
+    p1 = build_mail_provider(acc_repo.get_raw(imap_acc["id"]), database=test_db, cipher=cipher)
+    p2 = build_mail_provider(acc_repo.get_raw(gmail_acc["id"]), database=test_db, cipher=cipher)
+    assert isinstance(p1, IMAPProvider)
+    assert isinstance(p2, GmailOAuthProvider)
+
+
+def test_v11_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "1.0.0"
+        assert r_health.json()["version"] == "1.1.0"
+        assert r_health.json()["gmail_oauth"] is True
 
         r_presets = client.get("/api/accounts/presets")
         assert r_presets.status_code == 200
-        assert len(r_presets.json()["presets"][0]["steps"]) >= 3
+        preset_ids = [p["id"] for p in r_presets.json()["presets"]]
+        assert "gmail_app_password" in preset_ids
+
+        r_gmail_cfg = client.get("/api/accounts/gmail/config")
+        assert r_gmail_cfg.status_code == 200
+        assert "redirect_uri" in r_gmail_cfg.json()
 
         r_export = client.get("/api/settings/export")
         assert r_export.status_code == 200

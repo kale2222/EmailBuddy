@@ -5,6 +5,7 @@ import type { BriefingScope, EmailCategory, EmailItem, RuleType, SyncJob, TimeWi
 
 export const queryKeys = {
   accounts: ["accounts"] as const,
+  gmailConfig: ["gmailConfig"] as const,
   settings: ["settings"] as const,
   presets: ["presets"] as const,
   feedback: ["feedback"] as const,
@@ -39,6 +40,15 @@ export function useImapPresets(enabled: boolean) {
     queryFn: async () => (await api.getPresets()).presets,
     enabled,
     staleTime: 300_000,
+  });
+}
+
+export function useGmailOAuthConfig(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.gmailConfig,
+    queryFn: () => api.getGmailOAuthConfig(),
+    enabled,
+    staleTime: 60_000,
   });
 }
 

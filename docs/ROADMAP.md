@@ -124,13 +124,13 @@
 
 ---
 
-## v1.1 — Gmail 接入扩展（补齐海外邮箱生态）
+## v1.1 — Gmail 接入扩展（已落地）
 
 **目标**：在不改动同步调度、AI 分流与前端展示主流程的前提下，基于 `providers/base.py` 的 `MailProvider` 抽象新增 Gmail 接入，打通「国内高校/QQ 邮箱 + Gmail」全量聚合。
 
-- [ ] **Gmail Provider（只读）**：支持 Google OAuth2 授权登录（自动刷新 Token，本地加密存储）与可选「Google 应用专用密码（IMAP）」双模式接入
-- [ ] **前端一键授权引导**：在设置页「添加邮箱」中新增「连接 Gmail」入口，提供清晰的本地 OAuth 凭据配置指引与连接测试
-- [ ] **增量同步与标签映射**：基于 Gmail `historyId` / `after:` 实现高效只读增量同步，零修改原邮箱状态
+- [x] **Gmail Provider（只读）**：实现 `GmailOAuthProvider(MailProvider)` + 统一 `ProviderFactory`，支持 Google OAuth2（仅申请 `gmail.readonly` 权限，自动刷新 Token 并本地加密存储）与「Google 应用专用密码（IMAP）」双模式接入
+- [x] **前端一键授权引导**：在设置页「添加邮箱」中提供「Gmail 应用专用密码（1 分钟免配置）」预设与「官方 Gmail OAuth2 授权登录」引导卡片、回调 URI 展示及授权回跳提示
+- [x] **增量同步与只读去重**：基于 Gmail REST API `in:inbox newer_than:{days}d` 与本地 `existing_uids` 去重实现高效只读增量同步，零修改原邮箱状态
 
 ---
 
@@ -163,7 +163,7 @@
 
 | 日期 | 想法描述 | 归属版本 | 状态 |
 | :--- | :--- | :--- | :--- |
-| 2026-12-10 | 后续需要接入谷歌邮箱（Gmail OAuth2） | v1.1 | 已规划 |
+| 2026-12-10 | 后续需要接入谷歌邮箱（Gmail OAuth2） | v1.1 | 已落地 |
 | 2026-12-10 | 将项目演进为个人实操的 AI Agent 项目（Tool-Calling / Memory / HITL / MCP） | v2.0~v3.0 | 已规划 |
 | 2026-12-10 | **完整邮件 App 形态**：后续演进为具备写邮件、回复、转发与邮箱管理能力的完整邮件客户端 | v3.0+ | 已归档规划 |
 | 2026-12-10 | **一句话智能拟稿 + 联系人管理**：给 Agent 一句话（发给谁、想表达什么），自动匹配联系人并拟好邮件，人工确认后发送 | v3.0+ | 已归档规划 |

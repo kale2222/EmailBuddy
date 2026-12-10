@@ -72,6 +72,20 @@ export default function App() {
   const { activeJob, isRunning, banner, setBanner, startSync, startReanalyze } =
     useSyncJobController();
 
+  // Handle Gmail OAuth2 callback query params cleanly
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("gmail_connected");
+    const oauthErr = params.get("gmail_error");
+    if (connected) {
+      setBanner(`Gmail（${connected}）已通过 OAuth2 只读授权接入，正在后台同步近 7 天邮件 ✓`);
+      window.history.replaceState({}, "", window.location.pathname);
+    } else if (oauthErr) {
+      setBanner(oauthErr);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [setBanner]);
+
   // Auto incremental sync on dashboard open when stale > auto_sync_interval_minutes
   const autoCheckedRef = useRef(false);
   useEffect(() => {

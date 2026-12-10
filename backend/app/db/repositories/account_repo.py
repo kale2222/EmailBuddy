@@ -71,6 +71,7 @@ class AccountRepository:
         imap_port: int,
         use_ssl: bool,
         encrypted_password: str,
+        provider_type: str = "imap",
     ) -> dict[str, Any]:
         now = utc_now_iso()
         with self.db.connect() as conn:
@@ -79,11 +80,12 @@ class AccountRepository:
                 INSERT INTO accounts (
                     name, email, provider_type, imap_host, imap_port,
                     use_ssl, encrypted_password, enabled, created_at
-                ) VALUES (?, ?, 'imap', ?, ?, ?, ?, 1, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
                 """,
                 (
                     name.strip(),
                     email.strip().lower(),
+                    provider_type,
                     imap_host.strip(),
                     imap_port,
                     1 if use_ssl else 0,
@@ -93,6 +95,50 @@ class AccountRepository:
             )
             row = conn.execute("SELECT * FROM accounts WHERE id = ?", (cur.lastrowid,)).fetchone()
         return self.serialize(row, email_count=0)
+
+    def upsert_gmail_oauth(
+        self, *, name: str, email: str, encrypted_token_json: str
+    ) -> dict[str, Any]:
+        normalized_email = email.strip().lower()
+        now = utc_now_iso()
+        with self.db.connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM accounts WHERE email = ?", (normalized_email,)
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE accounts
+                    SET name = ?, provider_type = 'gmail_oauth', imap_host = 'gmail.googleapis.com',
+                        imap_port = 443, use_ssl = 1, encrypted_password = ?, enabled = 1
+                    WHERE id = ?
+                    """,
+                    (name.strip() or "Gmail", encrypted_token_json, existing["id"]),
+                )
+                acc_id = existing["id"]
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO accounts (
+                        name, email, provider_type, imap_host, imap_port,
+                        use_ssl, encrypted_password, enabled, created_at
+                    ) VALUES (?, ?, 'gmail_oauth', 'gmail.googleapis.com', 443, 1, ?, 1, ?)
+                    """,
+                    (name.strip() or "Gmail", normalized_email, encrypted_token_json, now),
+                )
+                acc_id = cur.lastrowid
+
+            row = conn.execute(
+                """
+                SELECT a.*, COUNT(e.id) AS email_count
+                FROM accounts a
+                LEFT JOIN emails e ON e.account_id = a.id
+                WHERE a.id = ?
+                GROUP BY a.id
+                """,
+                (acc_id,),
+            ).fetchone()
+        return self.serialize(row)
 
     def update(
         self,

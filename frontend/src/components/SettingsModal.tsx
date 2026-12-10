@@ -7,6 +7,7 @@ import {
   useCreateRule,
   useDeleteRule,
   useFeedbackSummary,
+  useGmailOAuthConfig,
   useImapPresets,
   useRules,
   useTriageStats,
@@ -38,6 +39,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const qc = useQueryClient();
   const { data: presets = [] } = useImapPresets(open);
+  const { data: gmailCfg } = useGmailOAuthConfig(open);
   const { data: feedback } = useFeedbackSummary(open);
   const { data: rules = [] } = useRules(open);
   const { data: triageStats } = useTriageStats(open);
@@ -46,6 +48,10 @@ export function SettingsModal({
 
   const [tab, setTab] = useState<"accounts" | "ai" | "rules">(initialTab);
   const [selectedPreset, setSelectedPreset] = useState("qq");
+  const [gmailClientId, setGmailClientId] = useState("");
+  const [gmailClientSecret, setGmailClientSecret] = useState("");
+  const [gmailAccountName, setGmailAccountName] = useState("Gmail");
+  const [gmailOAuthOpen, setGmailOAuthOpen] = useState(false);
   const [ruleType, setRuleType] = useState<RuleType>("vip");
   const [ruleValue, setRuleValue] = useState("");
   const [ruleNote, setRuleNote] = useState("");
@@ -75,6 +81,13 @@ export function SettingsModal({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, open]);
+
+  useEffect(() => {
+    if (gmailCfg && open) {
+      setGmailClientId(gmailCfg.client_id || "");
+      setGmailClientSecret("");
+    }
+  }, [gmailCfg, open]);
 
   useEffect(() => {
     if (settings && open) {
@@ -259,7 +272,10 @@ export function SettingsModal({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-sm font-medium text-zinc-900">
                           <span>{acc.name}</span>
-                          <Badge variant="outline">{acc.email_count ?? 0} 封</Badge>
+                          <Badge variant="outline">
+                            {acc.provider_type === "gmail_oauth" ? "Gmail OAuth2" : "IMAP"}
+                          </Badge>
+                          <Badge variant="secondary">{acc.email_count ?? 0} 封</Badge>
                         </div>
                         <div className="truncate text-xs text-zinc-500">
                           {acc.email} · {acc.imap_host}:{acc.imap_port}
@@ -420,6 +436,141 @@ export function SettingsModal({
                   </Button>
                 </div>
               </form>
+
+              {/* Official Gmail OAuth2 Read-Only Connect */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                      <span>官方 Gmail OAuth2 授权登录（只读）</span>
+                      {gmailCfg?.configured && <Badge variant="success">凭据已配置</Badge>}
+                    </div>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      仅申请 <code>gmail.readonly</code> 只读权限，走 HTTPS API（支持系统代理），也可直接用上方「Gmail 应用专用密码」1 分钟免配置接入。
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setGmailOAuthOpen((v) => !v)}
+                  >
+                    {gmailOAuthOpen ? "收起配置" : "配置 / 授权 Gmail"}
+                  </Button>
+                </div>
+
+                {gmailOAuthOpen && (
+                  <div className="mt-3.5 space-y-3 border-t border-zinc-100 pt-3.5">
+                    <div className="rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600">
+                      <div className="font-medium text-zinc-800">一次性 Google Cloud OAuth 凭据指引：</div>
+                      <ol className="mt-1.5 list-inside list-decimal space-y-1">
+                        <li>
+                          打开{" "}
+                          <a
+                            href="https://console.cloud.google.com/apis/credentials"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-medium text-blue-600 hover:underline"
+                          >
+                            Google Cloud Console 凭据页
+                          </a>
+                          ，启用 <strong>Gmail API</strong>，创建「OAuth 客户端 ID（Web 应用）」。
+                        </li>
+                        <li>
+                          在「已获授权的重定向 URI」中填入：
+                          <code className="ml-1 rounded bg-white px-1.5 py-0.5 text-[11px] text-zinc-800 ring-1 ring-zinc-200">
+                            {gmailCfg?.redirect_uri || "http://127.0.0.1:8000/api/accounts/gmail/oauth/callback"}
+                          </code>
+                        </li>
+                        <li>将 Client ID 和 Client Secret 粘贴到下方保存，点击「使用 Google 账号授权登录」。</li>
+                      </ol>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-zinc-600">邮箱显示名</label>
+                        <input
+                          value={gmailAccountName}
+                          onChange={(e) => setGmailAccountName(e.target.value)}
+                          placeholder="我的 Gmail"
+                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-zinc-600">OAuth Client ID</label>
+                        <input
+                          value={gmailClientId}
+                          onChange={(e) => setGmailClientId(e.target.value)}
+                          placeholder="xxxx.apps.googleusercontent.com"
+                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 flex items-center justify-between text-xs font-medium text-zinc-600">
+                          <span>Client Secret</span>
+                          {gmailCfg?.has_client_secret && (
+                            <span className="text-[11px] text-emerald-600">已加密保存</span>
+                          )}
+                        </label>
+                        <input
+                          type="password"
+                          value={gmailClientSecret}
+                          onChange={(e) => setGmailClientSecret(e.target.value)}
+                          placeholder={gmailCfg?.has_client_secret ? "••••••（留空保持不变）" : "GOCSPX-..."}
+                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        disabled={busy || !gmailClientId.trim()}
+                        onClick={async () => {
+                          setBusy(true);
+                          setAccountMsg(null);
+                          try {
+                            await api.saveGmailOAuthConfig({
+                              client_id: gmailClientId,
+                              client_secret: gmailClientSecret || undefined,
+                            });
+                            setGmailClientSecret("");
+                            qc.invalidateQueries({ queryKey: queryKeys.gmailConfig });
+                            setAccountMsg({ ok: true, text: "Gmail OAuth 凭据已加密保存 ✓" });
+                          } catch (err) {
+                            setAccountMsg({ ok: false, text: (err as Error).message });
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        保存 OAuth 凭据
+                      </Button>
+                      <Button
+                        disabled={busy || (!gmailCfg?.configured && (!gmailClientId.trim() || !gmailClientSecret.trim()))}
+                        onClick={async () => {
+                          setBusy(true);
+                          setAccountMsg(null);
+                          try {
+                            if (gmailClientId.trim() && (gmailClientSecret.trim() || !gmailCfg?.configured)) {
+                              await api.saveGmailOAuthConfig({
+                                client_id: gmailClientId,
+                                client_secret: gmailClientSecret || undefined,
+                              });
+                            }
+                            const res = await api.startGmailOAuth(gmailAccountName || "Gmail");
+                            window.location.href = res.auth_url;
+                          } catch (err) {
+                            setAccountMsg({ ok: false, text: (err as Error).message });
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        使用 Google 账号授权登录
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </TabsContent>
 

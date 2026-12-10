@@ -72,6 +72,21 @@ IMAP_PRESETS = [
         "troubleshoot": "如华东/华北节点不同，请以网页版「客户端设置」页面显示的 IMAP 服务器地址为准。",
     },
     {
+        "id": "gmail_app_password",
+        "label": "Gmail（应用专用密码 · 1分钟免配置）",
+        "imap_host": "imap.gmail.com",
+        "imap_port": 993,
+        "use_ssl": True,
+        "portal_url": "https://myaccount.google.com/apppasswords",
+        "hint": "无需配置 Google Cloud，开启 Google 两步验证后生成 16 位应用专用密码即可接入",
+        "steps": [
+            "确认你的 Google 账号已开启「两步验证（2-Step Verification）」",
+            "点击右侧链接进入「应用专用密码」，名称填 EmailBuddy 并点击生成",
+            "将生成的 16 位密码（去掉空格或保留均可）填到下方授权码栏，点击「测试连接」",
+        ],
+        "troubleshoot": "如连接超时，请确认本机网络可访问 imap.gmail.com:993（或改用下方「Gmail OAuth2 官方授权」，可走 HTTP 代理）。",
+    },
+    {
         "id": "custom",
         "label": "自定义 IMAP（深理工 / Coremail / 其他高校）",
         "imap_host": "",

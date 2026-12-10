@@ -1,0 +1,263 @@
+"""Read-only Gmail REST API provider (OAuth2, gmail.readonly scope).
+
+Uses httpx (automatically honors local HTTP_PROXY/HTTPS_PROXY) with zero heavy Google SDK bloat.
+"""
+
+from __future__ import annotations
+
+import base64
+import email.utils
+import json
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+from urllib.parse import urlencode
+
+import httpx
+
+from app.providers.base import MailProvider, RawEmail
+from app.providers.imap_provider import html_to_clean_text, make_snippet
+
+GMAIL_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
+GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+
+def build_google_auth_url(*, client_id: str, redirect_uri: str, state: str) -> str:
+    params = {
+        "client_id": client_id.strip(),
+        "redirect_uri": redirect_uri.strip(),
+        "response_type": "code",
+        "scope": GMAIL_READONLY_SCOPE,
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": state,
+    }
+    return f"{GMAIL_AUTH_URL}?{urlencode(params)}"
+
+
+def exchange_code_for_tokens(
+    *, client_id: str, client_secret: str, code: str, redirect_uri: str
+) -> dict[str, Any]:
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(
+            GMAIL_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": client_id.strip(),
+                "client_secret": client_secret.strip(),
+                "redirect_uri": redirect_uri.strip(),
+                "grant_type": "authorization_code",
+            },
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    expires_in = int(data.get("expires_in", 3500))
+    return {
+        "access_token": data.get("access_token", ""),
+        "refresh_token": data.get("refresh_token", ""),
+        "expires_at": int(time.time()) + expires_in - 60,
+        "scope": data.get("scope", GMAIL_READONLY_SCOPE),
+    }
+
+
+def _decode_b64url(data: str) -> str:
+    if not data:
+        return ""
+    padded = data + "=" * (-len(data) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        return raw.decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
+def _extract_mime_parts(payload: dict[str, Any]) -> tuple[str, str, bool]:
+    """Recursively extract (plain_text, html_text, has_attachments) from a Gmail message payload."""
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
+    has_attachments = False
+
+    def _walk(part: dict[str, Any]) -> None:
+        nonlocal has_attachments
+        mime = (part.get("mimeType") or "").lower()
+        filename = (part.get("filename") or "").strip()
+        body = part.get("body") or {}
+
+        if filename and (body.get("attachmentId") or body.get("size", 0) > 0):
+            has_attachments = True
+
+        data = body.get("data") or ""
+        if mime == "text/plain" and data and not filename:
+            plain_parts.append(_decode_b64url(data))
+        elif mime == "text/html" and data and not filename:
+            html_parts.append(_decode_b64url(data))
+
+        for child in part.get("parts") or []:
+            if isinstance(child, dict):
+                _walk(child)
+
+    _walk(payload)
+    body_html = "\n".join(p for p in html_parts if p.strip()).strip()
+    body_text = "\n".join(p for p in plain_parts if p.strip()).strip()
+    if not body_text and body_html:
+        body_text = html_to_clean_text(body_html)
+    return body_text, body_html, has_attachments
+
+
+def parse_gmail_message(msg: dict[str, Any]) -> RawEmail:
+    """Convert a Gmail REST API `format=full` message JSON into EmailBuddy's canonical RawEmail."""
+    payload = msg.get("payload") or {}
+    headers_list = payload.get("headers") or []
+    headers: dict[str, str] = {}
+    for h in headers_list:
+        k = (h.get("name") or "").lower()
+        if k and k not in headers:
+            headers[k] = (h.get("value") or "").strip()
+
+    subject = headers.get("subject") or "(无主题)"
+    from_raw = headers.get("from") or ""
+    sender_name, sender_email = email.utils.parseaddr(from_raw)
+    if not sender_name:
+        sender_name = sender_email or from_raw
+
+    internal_ms = msg.get("internalDate")
+    if internal_ms and str(internal_ms).isdigit():
+        received_at = datetime.fromtimestamp(int(internal_ms) / 1000.0, tz=timezone.utc)
+    else:
+        date_hdr = headers.get("date")
+        try:
+            dt = email.utils.parsedate_to_datetime(date_hdr) if date_hdr else None
+            received_at = dt.astimezone(timezone.utc) if dt else datetime.now(timezone.utc)
+        except Exception:
+            received_at = datetime.now(timezone.utc)
+
+    body_text, body_html, has_attachments = _extract_mime_parts(payload)
+    snippet = (msg.get("snippet") or "").strip() or make_snippet(body_text or subject)
+
+    return RawEmail(
+        uid=str(msg.get("id") or ""),
+        message_id=headers.get("message-id", ""),
+        subject=subject.strip(),
+        sender_name=sender_name.strip(),
+        sender_email=sender_email.strip().lower(),
+        received_at=received_at,
+        snippet=make_snippet(snippet),
+        body_text=body_text,
+        body_html=body_html,
+        in_reply_to=headers.get("in-reply-to", ""),
+        references_header=headers.get("references", "")[:1000],
+        list_unsubscribe=headers.get("list-unsubscribe", "")[:500],
+        has_attachments=has_attachments,
+    )
+
+
+class GmailOAuthProvider(MailProvider):
+    """Strict read-only Gmail REST API provider with automatic OAuth2 token refresh."""
+
+    def __init__(
+        self,
+        *,
+        client_id: str,
+        client_secret: str,
+        token_data: dict[str, Any],
+        on_token_refresh: Callable[[dict[str, Any]], None] | None = None,
+        timeout: float = 20.0,
+    ) -> None:
+        self.client_id = client_id.strip()
+        self.client_secret = client_secret.strip()
+        self.token_data = dict(token_data)
+        self.on_token_refresh = on_token_refresh
+        self.timeout = timeout
+
+    def _ensure_access_token(self, client: httpx.Client) -> str:
+        access = self.token_data.get("access_token") or ""
+        expires_at = int(self.token_data.get("expires_at") or 0)
+        if access and time.time() < expires_at:
+            return access
+
+        refresh_token = self.token_data.get("refresh_token") or ""
+        if not refresh_token:
+            if access:
+                return access
+            raise RuntimeError("Gmail 授权已过期且缺少 refresh_token，请在设置中重新授权")
+
+        resp = client.post(
+            GMAIL_TOKEN_URL,
+            data={
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Gmail Token 刷新失败 ({resp.status_code})，请重新授权")
+
+        refreshed = resp.json()
+        self.token_data["access_token"] = refreshed.get("access_token", "")
+        self.token_data["expires_at"] = int(time.time()) + int(refreshed.get("expires_in", 3500)) - 60
+        if self.on_token_refresh:
+            self.on_token_refresh(self.token_data)
+        return self.token_data["access_token"]
+
+    def _headers(self, client: httpx.Client) -> dict[str, str]:
+        token = self._ensure_access_token(client)
+        return {"Authorization": f"Bearer {token}"}
+
+    def get_profile(self) -> dict[str, Any]:
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.get(f"{GMAIL_API_BASE}/profile", headers=self._headers(client))
+            resp.raise_for_status()
+            return resp.json()
+
+    def test_connection(self) -> tuple[bool, str]:
+        try:
+            profile = self.get_profile()
+            total = profile.get("messagesTotal", 0)
+            addr = profile.get("emailAddress", "")
+            return True, f"Gmail OAuth2 连接正常（只读模式，{addr}，共 {total} 封邮件）"
+        except Exception as exc:
+            return False, f"Gmail 连接失败：{exc}"
+
+    def fetch_recent(
+        self,
+        days: int = 7,
+        last_uid: int | None = None,
+        existing_uids: set[str] | None = None,
+    ) -> list[RawEmail]:
+        del last_uid  # Gmail uses alphanumeric message IDs, deduplicated via existing_uids + SQLite UNIQUE
+        known = existing_uids or set()
+        query = f"in:inbox newer_than:{max(1, days)}d"
+        results: list[RawEmail] = []
+
+        with httpx.Client(timeout=self.timeout) as client:
+            headers = self._headers(client)
+            list_resp = client.get(
+                f"{GMAIL_API_BASE}/messages",
+                headers=headers,
+                params={"q": query, "maxResults": 100},
+            )
+            list_resp.raise_for_status()
+            msg_stubs = list_resp.json().get("messages") or []
+
+            for stub in msg_stubs:
+                mid = str(stub.get("id") or "")
+                if not mid or mid in known:
+                    continue
+                detail_resp = client.get(
+                    f"{GMAIL_API_BASE}/messages/{mid}",
+                    headers=headers,
+                    params={"format": "full"},
+                )
+                if detail_resp.status_code != 200:
+                    continue
+                results.append(parse_gmail_message(detail_resp.json()))
+
+        return results
+
+
+def serialize_token_json(token_data: dict[str, Any]) -> str:
+    return json.dumps(token_data, ensure_ascii=False)

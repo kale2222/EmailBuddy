@@ -16,7 +16,8 @@ from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.rule_repo import RuleRepository
 from app.db.repositories.settings_repo import SettingsRepository
-from app.providers.imap_provider import IMAPProvider
+from app.providers.factory import build_mail_provider
+from app.providers.gmail_provider import GmailOAuthProvider
 from app.services.rule_engine import evaluate_local_rules
 
 ProgressCallback = Callable[[dict[str, Any]], None]
@@ -105,21 +106,18 @@ def sync_accounts(
             )
         report = AccountSyncReport(account_id=row["id"], account_name=row["name"])
         try:
-            password = cipher.decrypt(row["encrypted_password"])
-            provider = IMAPProvider(
-                email=row["email"],
-                password=password,
-                imap_host=row["imap_host"],
-                imap_port=row["imap_port"],
-                use_ssl=bool(row["use_ssl"]),
-            )
+            provider = build_mail_provider(row, database=database, cipher=cipher)
             # Fix last_uid backfill block: when user widens sync window (e.g. 7d -> 14d/30d),
             # temporarily ignore last_uid so older emails in the wider window are backfilled.
             prev_synced_days = int(row.get("synced_days") or 7)
             need_backfill = effective_days > prev_synced_days
             fetch_last_uid = None if need_backfill else row["last_uid"]
 
-            raw_emails = provider.fetch_recent(days=effective_days, last_uid=fetch_last_uid)
+            if isinstance(provider, GmailOAuthProvider):
+                known_uids = email_repo.list_uids_for_account(row["id"])
+                raw_emails = provider.fetch_recent(days=effective_days, existing_uids=known_uids)
+            else:
+                raw_emails = provider.fetch_recent(days=effective_days, last_uid=fetch_last_uid)
             report.fetched = len(raw_emails)
 
             max_uid = row["last_uid"] or 0

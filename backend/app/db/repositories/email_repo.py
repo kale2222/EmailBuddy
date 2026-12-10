@@ -65,6 +65,13 @@ class EmailRepository:
             item["body_html"] = row["body_html"]
         return item
 
+    def list_uids_for_account(self, account_id: int) -> set[str]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT message_uid FROM emails WHERE account_id = ?", (account_id,)
+            ).fetchall()
+        return {str(r["message_uid"]) for r in rows}
+
     def insert_batch(self, account_id: int, raw_emails: list[RawEmail]) -> int:
         inserted = 0
         now = utc_now_iso()

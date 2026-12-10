@@ -48,6 +48,25 @@ export const api = {
   }) => request<{ ok: boolean; message: string }>("/api/accounts/test", { method: "POST", body: JSON.stringify(payload) }),
   testSavedAccount: (id: number) =>
     request<{ ok: boolean; message: string }>(`/api/accounts/${id}/test`, { method: "POST" }),
+  getGmailOAuthConfig: () =>
+    request<{
+      client_id: string;
+      has_client_secret: boolean;
+      configured: boolean;
+      redirect_uri: string;
+    }>("/api/accounts/gmail/config"),
+  saveGmailOAuthConfig: (payload: { client_id: string; client_secret?: string }) =>
+    request<{
+      client_id: string;
+      has_client_secret: boolean;
+      configured: boolean;
+      redirect_uri: string;
+    }>("/api/accounts/gmail/config", { method: "PUT", body: JSON.stringify(payload) }),
+  startGmailOAuth: (accountName: string = "Gmail") =>
+    request<{ auth_url: string }>(
+      `/api/accounts/gmail/oauth/start?account_name=${encodeURIComponent(accountName)}`,
+      { method: "POST" }
+    ),
 
   // Settings
   getSettings: () => request<AppSettings>("/api/settings"),
