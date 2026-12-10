@@ -18,7 +18,11 @@ from app.db.repositories.rule_repo import RuleRepository
 from app.db.repositories.settings_repo import SettingsRepository
 from app.providers.factory import build_mail_provider
 from app.providers.gmail_provider import GmailOAuthProvider
-from app.services.rule_engine import evaluate_local_rules
+from app.services.rule_engine import (
+    build_vip_fallback_result,
+    evaluate_local_rules,
+    match_vip_rule,
+)
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 
@@ -180,12 +184,21 @@ def analyze_pending_emails(
             }
         )
 
-    # Stage 1: Deterministic 0-token local rule engine (VIP / Block / OTP / Non-edu Unsub promo)
+    # Stage 1: Deterministic 0-token local rule engine (Block / OTP / Non-edu Unsub promo).
+    # VIP senders bypass Stage-1 blocking so Stage-2 LLM extracts summary & deadline times,
+    # then VIP enforces a guaranteed floor (action_required, relevance_score=5).
     ok_count = 0
     fail_count = 0
     llm_items: list[dict[str, Any]] = []
+    vip_matches: dict[int, dict[str, Any]] = {}
 
     for item in items:
+        vip_rule = match_vip_rule(item.get("sender_email", ""), rules)
+        if vip_rule is not None:
+            vip_matches[item["id"]] = vip_rule
+            llm_items.append(item)
+            continue
+
         rule_hit = evaluate_local_rules(
             sender_email=item.get("sender_email", ""),
             sender_name=item.get("sender_name", ""),
@@ -228,7 +241,7 @@ def analyze_pending_emails(
     if not llm_items:
         return ok_count, fail_count, None
 
-    # Stage 2: LLM structured triage for remaining non-trivial emails
+    # Stage 2: LLM structured triage for remaining non-trivial (and VIP) emails
     base_url = settings.get("ai_base_url", "").strip()
     model = settings.get("ai_model", "").strip()
     encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
@@ -237,14 +250,50 @@ def analyze_pending_emails(
     api_key = get_cipher().decrypt(encrypted_key) if encrypted_key else ""
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
     if not base_url or not model or (not api_key and not is_local_ollama):
+        # Even without LLM configured, ensure VIP emails still land in action_required
+        for item in llm_items:
+            vip_rule = vip_matches.get(item["id"])
+            if vip_rule is not None:
+                fallback = build_vip_fallback_result(
+                    sender_email=item.get("sender_email", ""),
+                    sender_name=item.get("sender_name", ""),
+                    subject=item.get("subject", ""),
+                    vip_rule=vip_rule,
+                )
+                email_repo.upsert_analysis(
+                    email_id=item["id"],
+                    category=fallback.category,
+                    summary=fallback.summary,
+                    reason=fallback.reason,
+                    event_time=None,
+                    event_end_at=None,
+                    event_location=None,
+                    tags=fallback.tags,
+                    model_used="local-rule",
+                    prompt_version="rule-v0.3",
+                    token_usage={},
+                    triage_source=fallback.triage_source,
+                    noise_type=None,
+                    relevance_score=fallback.relevance_score,
+                )
+                ok_count += 1
         reason = "尚未配置 AI API Key 或模型地址，仅完成了本地规则分流"
         if on_progress:
-            on_progress({"ai_skipped_reason": reason})
+            on_progress(
+                {
+                    "phase": "analyzing",
+                    "total_to_analyze": total_items,
+                    "analyzed_ok": ok_count,
+                    "analyzed_failed": fail_count,
+                    "ai_skipped_reason": reason,
+                }
+            )
         return ok_count, fail_count, reason
 
     # Adaptive concurrency: 16 workers for cloud APIs (DeepSeek/OpenAI/Qwen), 2 for local Ollama.
     effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 16)
     analyzer = EmailAnalyzer(base_url=base_url, api_key=api_key, model=model)
+    item_by_id = {item["id"]: item for item in llm_items}
 
     def _run_one(item: dict[str, Any]) -> tuple[int, Any, dict[str, Any] | None, str | None]:
         sender = (
@@ -269,22 +318,77 @@ def analyze_pending_emails(
         futures = [pool.submit(_run_one, item) for item in llm_items]
         for fut in as_completed(futures):
             email_id, analysis, usage, err = fut.result()
+            vip_rule = vip_matches.get(email_id)
             if analysis is not None and err is None:
+                if vip_rule is not None:
+                    note = f"（{vip_rule['note']}）" if vip_rule.get("note") else ""
+                    merged_tags = ["VIP发件人"] + [
+                        t for t in (analysis.tags or []) if t != "VIP发件人"
+                    ]
+                    vip_reason = (
+                        f"VIP 保底{note} · {analysis.reason}"
+                        if analysis.reason
+                        else f"命中 VIP 名单{note}"
+                    )
+                    email_repo.upsert_analysis(
+                        email_id=email_id,
+                        category="action_required",
+                        summary=analysis.summary,
+                        reason=vip_reason,
+                        event_time=analysis.event_time,
+                        event_end_at=analysis.event_end_at,
+                        event_location=analysis.event_location,
+                        tags=merged_tags[:4],
+                        model_used=model,
+                        prompt_version=PROMPT_VERSION,
+                        token_usage=usage or {},
+                        triage_source="llm_vip",
+                        noise_type=None,
+                        relevance_score=5,
+                    )
+                else:
+                    email_repo.upsert_analysis(
+                        email_id=email_id,
+                        category=analysis.category,
+                        summary=analysis.summary,
+                        reason=analysis.reason,
+                        event_time=analysis.event_time,
+                        event_end_at=analysis.event_end_at,
+                        event_location=analysis.event_location,
+                        tags=analysis.tags,
+                        model_used=model,
+                        prompt_version=PROMPT_VERSION,
+                        token_usage=usage or {},
+                        triage_source="llm",
+                        noise_type=analysis.noise_type if analysis.category == "noise" else None,
+                        relevance_score=analysis.relevance_score,
+                    )
+                ok_count += 1
+            elif vip_rule is not None:
+                # LLM transient error must never hide a VIP email from action_required
+                item = item_by_id[email_id]
+                fallback = build_vip_fallback_result(
+                    sender_email=item.get("sender_email", ""),
+                    sender_name=item.get("sender_name", ""),
+                    subject=item.get("subject", ""),
+                    vip_rule=vip_rule,
+                    fallback_note="AI 暂时异常，VIP 规则兜底直通",
+                )
                 email_repo.upsert_analysis(
                     email_id=email_id,
-                    category=analysis.category,
-                    summary=analysis.summary,
-                    reason=analysis.reason,
-                    event_time=analysis.event_time,
-                    event_end_at=analysis.event_end_at,
-                    event_location=analysis.event_location,
-                    tags=analysis.tags,
-                    model_used=model,
-                    prompt_version=PROMPT_VERSION,
-                    token_usage=usage or {},
-                    triage_source="llm",
-                    noise_type=analysis.noise_type if analysis.category == "noise" else None,
-                    relevance_score=analysis.relevance_score,
+                    category=fallback.category,
+                    summary=fallback.summary,
+                    reason=fallback.reason,
+                    event_time=None,
+                    event_end_at=None,
+                    event_location=None,
+                    tags=fallback.tags,
+                    model_used="local-rule",
+                    prompt_version="rule-v0.3",
+                    token_usage={},
+                    triage_source=fallback.triage_source,
+                    noise_type=None,
+                    relevance_score=fallback.relevance_score,
                 )
                 ok_count += 1
             else:

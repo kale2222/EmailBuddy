@@ -1,6 +1,9 @@
 """Stage-1 deterministic local rule engine (0-token fast path for Hybrid Triage).
 
 High-recall principle:
+- VIP senders NEVER get short-circuited or blocked at Stage 1; they proceed to Stage-2 LLM
+  so summary, deadlines (event_time/event_end_at), and location are still extracted, while
+  VIP acts as a post-LLM floor guaranteeing action_required & relevance_score=5.
 - Never auto-block university (.edu.cn / .edu) emails via generic newsletter/unsubscribe heuristics.
 - Never auto-block emails containing high-stakes academic/interview/deadline keywords.
 """
@@ -48,6 +51,37 @@ def _matches_sender(sender_email: str, match_value: str) -> bool:
     return sender == target or sender.endswith(f"@{target}")
 
 
+def match_vip_rule(sender_email: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the first matching VIP rule for a sender, or None."""
+    sender_lower = (sender_email or "").strip().lower()
+    for r in rules:
+        if r.get("rule_type") == "vip" and _matches_sender(sender_lower, r.get("match_value", "")):
+            return r
+    return None
+
+
+def build_vip_fallback_result(
+    *,
+    sender_email: str,
+    sender_name: str,
+    subject: str,
+    vip_rule: dict[str, Any],
+    fallback_note: str = "AI 未配置或暂不可用，规则兜底直通",
+) -> RuleMatchResult:
+    """Fallback triage result for VIP senders when LLM is unconfigured or fails."""
+    subj = (subject or "").strip()
+    note = f"（{vip_rule['note']}）" if vip_rule.get("note") else ""
+    return RuleMatchResult(
+        category="action_required",
+        summary=subj[:90] or f"来自 VIP 发件人 {sender_name or sender_email} 的邮件",
+        reason=f"命中 VIP 名单{note}（{fallback_note}）",
+        triage_source="rule_vip",
+        noise_type=None,
+        relevance_score=5,
+        tags=["VIP发件人"],
+    )
+
+
 def evaluate_local_rules(
     *,
     sender_email: str,
@@ -57,25 +91,19 @@ def evaluate_local_rules(
     list_unsubscribe: str,
     rules: list[dict[str, Any]],
 ) -> RuleMatchResult | None:
-    """Return a deterministic triage decision (0 LLM tokens), or None to fall through to LLM."""
+    """Return a deterministic 0-token interception decision, or None to fall through to LLM.
+
+    VIP senders always return None here so Stage-2 LLM extracts summary & deadline times;
+    the VIP floor is enforced after LLM analysis (with rule_vip fallback if LLM is unavailable).
+    """
     sender_lower = (sender_email or "").strip().lower()
     subj = (subject or "").strip()
     body = (body_text or "").strip()
     combined = f"{subj}\n{body[:1200]}"
 
-    # 1. Explicit VIP sender/domain rules always win
-    for r in rules:
-        if r["rule_type"] == "vip" and _matches_sender(sender_lower, r["match_value"]):
-            note = f"（{r['note']}）" if r.get("note") else ""
-            return RuleMatchResult(
-                category="action_required",
-                summary=subj[:90] or f"来自 VIP 发件人 {sender_name or sender_email} 的邮件",
-                reason=f"命中 VIP 名单{note}（0 Token 直通）",
-                triage_source="rule_vip",
-                noise_type=None,
-                relevance_score=5,
-                tags=["VIP发件人"],
-            )
+    # 1. Explicit VIP sender/domain rules always bypass Stage-1 blocking and go to LLM
+    if match_vip_rule(sender_lower, rules) is not None:
+        return None
 
     # 2. Explicit Blocked sender/domain rules
     for r in rules:

@@ -31,7 +31,8 @@ from app.providers.gmail_provider import (
     serialize_token_json,
 )
 from app.providers.imap_provider import IMAPProvider, html_to_clean_text, make_snippet
-from app.services.rule_engine import evaluate_local_rules
+from app.services.rule_engine import evaluate_local_rules, match_vip_rule
+from app.services.sync_service import analyze_pending_emails
 
 
 def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
@@ -256,18 +257,17 @@ def test_hybrid_rule_engine_and_edu_guard(tmp_path: Path) -> None:
     rules = rule_repo.list_all()
     assert len(rules) == 2
 
-    # VIP direct hit (0 token)
+    # VIP bypasses Stage-1 blocking/short-circuiting so Stage-2 LLM extracts summary & deadline
+    assert match_vip_rule("advisor@sustech.edu.cn", rules) is not None
     hit_vip = evaluate_local_rules(
         sender_email="advisor@sustech.edu.cn",
         sender_name="张老师",
-        subject="组会时间确认",
-        body_text="明天下午三点见",
-        list_unsubscribe="",
+        subject="组会时间确认（附验证码 123456）",
+        body_text="明天下午三点见，验证码 123456",
+        list_unsubscribe="<mailto:unsub@example.com>",
         rules=rules,
     )
-    assert hit_vip is not None
-    assert hit_vip.category == "action_required"
-    assert hit_vip.triage_source == "rule_vip"
+    assert hit_vip is None
 
     # Block domain hit (0 token)
     hit_blk = evaluate_local_rules(
@@ -321,6 +321,95 @@ def test_hybrid_rule_engine_and_edu_guard(tmp_path: Path) -> None:
 
     assert rule_repo.delete(vip["id"]) is True
     assert rule_repo.delete(blk["id"]) is True
+
+
+def test_vip_floor_preserves_llm_summary_and_deadline(tmp_path: Path, monkeypatch) -> None:
+    """VIP senders MUST still run through LLM for summary/DDL extraction, with action_required floor."""
+    test_db = Database(db_path=tmp_path / "vip_llm.db")
+    test_db.init()
+    acc = AccountRepository(test_db).create(
+        name="南科大邮箱",
+        email="me@sustech.edu.cn",
+        imap_host="imap.exmail.qq.com",
+        imap_port=993,
+        use_ssl=True,
+        encrypted_password="enc",
+    )
+    email_repo = EmailRepository(test_db)
+    email_repo.insert_batch(
+        acc["id"],
+        [
+            RawEmail(
+                uid="vip-1",
+                message_id="<vip-1@sustech.edu.cn>",
+                sender_name="张教授",
+                sender_email="advisor@sustech.edu.cn",
+                subject="本周组会通知",
+                received_at=datetime.now(timezone.utc),
+                snippet="周三下午 3 点在工学院 302 开会",
+                body_text="各位同学，明天周三下午 3 点在工学院 302 会议室开组会，请提前准备 PPT。",
+                body_html="",
+            )
+        ],
+    )
+    RuleRepository(test_db).upsert(
+        rule_type="vip", match_value="advisor@sustech.edu.cn", note="导师"
+    )
+    settings_repo = SettingsRepository(test_db)
+    settings_repo.set_value("ai_base_url", "http://localhost:11434/v1")
+    settings_repo.set_value("ai_model", "qwen2.5:7b")
+    settings_repo.set_value("user_preference_prompt", "关注导师和 DDL")
+
+    from app.agent.analyzer import EmailAnalyzer
+
+    # Even if LLM misclassifies the email as "noise" or "fyi", VIP floor upgrades it
+    # to action_required while preserving extracted summary, event_time, event_end_at & location.
+    def fake_analyze(self, **_kwargs):
+        return (
+            EmailAnalysisResult(
+                category="fyi",
+                summary="张教授通知周三下午3点在工学院302开组会，需准备PPT",
+                reason="常规组会通知",
+                event_time="12月11日 15:00",
+                event_end_at="2026-12-11T15:00:00+08:00",
+                event_location="工学院 302 会议室",
+                relevance_score=3,
+                noise_type=None,
+                tags=["组会"],
+            ),
+            {"prompt_tokens": 200, "completion_tokens": 80, "total_tokens": 280},
+        )
+
+    monkeypatch.setattr(EmailAnalyzer, "analyze", fake_analyze)
+
+    ok, failed, skipped = analyze_pending_emails(database=test_db, max_workers=1)
+    assert (ok, failed, skipped) == (1, 0, None)
+
+    listed = email_repo.list_emails(days=None, limit=10)
+    assert len(listed) == 1
+    an = listed[0]["analysis"]
+    assert an["category"] == "action_required"
+    assert an["triage_source"] == "llm_vip"
+    assert an["relevance_score"] == 5
+    assert an["summary"] == "张教授通知周三下午3点在工学院302开组会，需准备PPT"
+    assert an["event_time"] == "12月11日 15:00"
+    assert an["event_end_at"] == "2026-12-11T15:00:00+08:00"
+    assert an["event_location"] == "工学院 302 会议室"
+    assert "VIP发件人" in an["tags"]
+    assert "组会" in an["tags"]
+
+    # Retroactive VIP rule application must ALSO preserve existing LLM summary & event times
+    updated = email_repo.apply_sender_rule_retroactively(
+        match_value="advisor@sustech.edu.cn", rule_type="vip", note="导师"
+    )
+    assert updated == 1
+    listed_after = email_repo.list_emails(days=None, limit=10)
+    an_after = listed_after[0]["analysis"]
+    assert an_after["category"] == "action_required"
+    assert an_after["triage_source"] == "llm_vip"
+    assert an_after["summary"] == "张教授通知周三下午3点在工学院302开组会，需准备PPT"
+    assert an_after["event_time"] == "12月11日 15:00"
+    assert an_after["event_end_at"] == "2026-12-11T15:00:00+08:00"
 
 
 def test_threading_search_and_notifications(tmp_path: Path) -> None:

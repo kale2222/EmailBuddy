@@ -507,19 +507,39 @@ class EmailRepository:
     def apply_sender_rule_retroactively(
         self, *, match_value: str, rule_type: str, note: str = ""
     ) -> int:
-        """Update existing emails from this sender/domain immediately when user adds a VIP/block rule."""
+        """Update existing emails from this sender/domain immediately when user adds a VIP/block rule.
+
+        For VIP rules, preserve any existing LLM-extracted summary/event_time/event_end_at/location
+        instead of overwriting them with raw subject text.
+        """
         target = match_value.strip().lower()
         if not target:
             return 0
         with self.db.connect() as conn:
+            base_select = """
+                SELECT e.id, e.subject, e.sender_name, e.sender_email,
+                       ea.email_id AS has_analysis,
+                       ea.summary AS existing_summary,
+                       ea.reason AS existing_reason,
+                       ea.event_time AS existing_event_time,
+                       ea.event_end_at AS existing_event_end_at,
+                       ea.event_location AS existing_event_location,
+                       ea.tags_json AS existing_tags_json,
+                       ea.model_used AS existing_model_used,
+                       ea.prompt_version AS existing_prompt_version,
+                       ea.token_usage_json AS existing_token_usage_json,
+                       ea.triage_source AS existing_triage_source
+                FROM emails e
+                LEFT JOIN email_analyses ea ON ea.email_id = e.id
+            """
             if target.startswith("@"):
                 rows = conn.execute(
-                    "SELECT id, subject, sender_name, sender_email FROM emails WHERE lower(sender_email) LIKE ?",
+                    f"{base_select} WHERE lower(e.sender_email) LIKE ?",
                     (f"%{target}",),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT id, subject, sender_name, sender_email FROM emails WHERE lower(sender_email) = ? OR lower(sender_email) LIKE ?",
+                    f"{base_select} WHERE lower(e.sender_email) = ? OR lower(e.sender_email) LIKE ?",
                     (target, f"%@{target}"),
                 ).fetchall()
 
@@ -527,22 +547,62 @@ class EmailRepository:
         note_text = f"（{note}）" if note else ""
         for r in rows:
             if rule_type == "vip":
-                self.upsert_analysis(
-                    email_id=r["id"],
-                    category="action_required",
-                    summary=r["subject"][:90] or f"VIP 发件人：{r['sender_name'] or r['sender_email']}",
-                    reason=f"命中 VIP 名单{note_text}（0 Token 直通）",
-                    event_time=None,
-                    event_end_at=None,
-                    event_location=None,
-                    tags=["VIP发件人"],
-                    model_used="local-rule",
-                    prompt_version="rule-v0.3",
-                    token_usage={},
-                    triage_source="rule_vip",
-                    noise_type=None,
-                    relevance_score=5,
-                )
+                if r["has_analysis"] is not None:
+                    try:
+                        prev_tags = json.loads(r["existing_tags_json"] or "[]")
+                        if not isinstance(prev_tags, list):
+                            prev_tags = []
+                    except json.JSONDecodeError:
+                        prev_tags = []
+                    merged_tags = ["VIP发件人"] + [t for t in prev_tags if t != "VIP发件人"]
+                    try:
+                        prev_usage = json.loads(r["existing_token_usage_json"] or "{}")
+                        if not isinstance(prev_usage, dict):
+                            prev_usage = {}
+                    except json.JSONDecodeError:
+                        prev_usage = {}
+                    prev_reason = (r["existing_reason"] or "").strip()
+                    if prev_reason and not prev_reason.startswith("VIP"):
+                        new_reason = f"VIP 保底{note_text} · {prev_reason}"
+                    else:
+                        new_reason = prev_reason or f"命中 VIP 名单{note_text}"
+                    prev_src = r["existing_triage_source"] or "llm"
+                    new_src = "rule_vip" if prev_src.startswith("rule_") else "llm_vip"
+                    self.upsert_analysis(
+                        email_id=r["id"],
+                        category="action_required",
+                        summary=r["existing_summary"]
+                        or r["subject"][:90]
+                        or f"VIP 发件人：{r['sender_name'] or r['sender_email']}",
+                        reason=new_reason,
+                        event_time=r["existing_event_time"],
+                        event_end_at=r["existing_event_end_at"],
+                        event_location=r["existing_event_location"],
+                        tags=merged_tags[:4],
+                        model_used=r["existing_model_used"] or "local-rule",
+                        prompt_version=r["existing_prompt_version"] or "rule-v0.3",
+                        token_usage=prev_usage,
+                        triage_source=new_src,
+                        noise_type=None,
+                        relevance_score=5,
+                    )
+                else:
+                    self.upsert_analysis(
+                        email_id=r["id"],
+                        category="action_required",
+                        summary=r["subject"][:90] or f"VIP 发件人：{r['sender_name'] or r['sender_email']}",
+                        reason=f"命中 VIP 名单{note_text}（等待 AI 补充摘要与时间）",
+                        event_time=None,
+                        event_end_at=None,
+                        event_location=None,
+                        tags=["VIP发件人"],
+                        model_used="local-rule",
+                        prompt_version="rule-v0.3",
+                        token_usage={},
+                        triage_source="rule_vip",
+                        noise_type=None,
+                        relevance_score=5,
+                    )
             else:
                 self.upsert_analysis(
                     email_id=r["id"],
