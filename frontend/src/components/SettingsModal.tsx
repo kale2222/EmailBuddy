@@ -40,6 +40,7 @@ export function SettingsModal({
   const [aiModel, setAiModel] = useState("");
   const [preference, setPreference] = useState("");
   const [aiMsg, setAiMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiSavedFlash, setAiSavedFlash] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -169,7 +170,9 @@ export function SettingsModal({
         user_preference_prompt: preference,
       });
       setAiApiKey("");
-      setAiMsg({ ok: true, text: "AI 模型与关注偏好已保存" });
+      setAiMsg({ ok: true, text: "AI 模型与关注偏好已保存 ✓" });
+      setAiSavedFlash(true);
+      setTimeout(() => setAiSavedFlash(false), 2200);
       onChanged();
     } catch (err) {
       setAiMsg({ ok: false, text: (err as Error).message });
@@ -402,12 +405,20 @@ export function SettingsModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">API Key（本地加密存储）</label>
+                  <label className="mb-1 flex items-center justify-between text-xs font-medium text-zinc-600">
+                    <span>API Key（本地加密存储）</span>
+                    {settings?.has_api_key && (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" />
+                        已加密保存
+                      </span>
+                    )}
+                  </label>
                   <input
                     type="password"
                     value={aiApiKey}
                     onChange={(e) => setAiApiKey(e.target.value)}
-                    placeholder={settings?.has_api_key ? "已加密保存（留空则保持不变）" : "sk-...（本地 Ollama 可留空）"}
+                    placeholder={settings?.has_api_key ? "••••••••••••••••（留空则保持当前 Key）" : "sk-...（本地 Ollama 可留空）"}
                     className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
                   />
                 </div>
@@ -435,7 +446,7 @@ export function SettingsModal({
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
                   disabled={busy || !aiBaseUrl || !aiModel}
@@ -445,13 +456,23 @@ export function SettingsModal({
                   {busy && <Loader2 className="h-3 w-3 animate-spin" />}
                   测试模型连通
                 </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-45"
-                >
-                  保存配置
-                </button>
+                <div className="flex items-center gap-2.5">
+                  {aiSavedFlash && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      已保存
+                    </span>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className={`rounded-lg px-4 py-1.5 text-xs font-medium text-white transition disabled:opacity-45 ${
+                      aiSavedFlash ? "bg-emerald-600 hover:bg-emerald-700" : "bg-zinc-900 hover:bg-zinc-800"
+                    }`}
+                  >
+                    {aiSavedFlash ? "✓ 已保存配置" : "保存配置"}
+                  </button>
+                </div>
               </div>
             </form>
           )}
