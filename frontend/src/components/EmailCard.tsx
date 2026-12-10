@@ -1,0 +1,144 @@
+import { Check, Clock, MapPin, Star, AlertCircle } from "lucide-react";
+import type { EmailCategory, EmailItem } from "../types";
+
+interface EmailCardProps {
+  email: EmailItem;
+  onOpen: (email: EmailItem) => void;
+  onToggleHandled: (email: EmailItem) => void;
+  onToggleStarred: (email: EmailItem) => void;
+}
+
+const DOT_MAP: Record<EmailCategory, string> = {
+  action_required: "bg-red-500",
+  event_opportunity: "bg-violet-500",
+  fyi: "bg-sky-500",
+  noise: "bg-zinc-400",
+};
+
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const now = new Date();
+  const isToday = date.toDateString() === now.toDateString();
+  const hhmm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (isToday) return `今天 ${hhmm}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hhmm}`;
+}
+
+export function EmailCard({ email, onOpen, onToggleHandled, onToggleStarred }: EmailCardProps) {
+  const analysis = email.analysis;
+  const dotClass = analysis ? DOT_MAP[analysis.category] : "bg-amber-400";
+
+  return (
+    <article
+      onClick={() => onOpen(email)}
+      className={`group relative cursor-pointer rounded-xl border border-zinc-200/80 bg-white px-4 py-3.5 transition hover:border-zinc-300 hover:shadow-[0_2px_12px_rgba(0,0,0,0.04)] ${
+        email.is_handled ? "opacity-55" : ""
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          {/* Meta row */}
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700">
+              {email.account_name}
+            </span>
+            <span className="truncate font-medium text-zinc-700">
+              {email.sender_name || email.sender_email}
+            </span>
+            <span className="text-zinc-300">·</span>
+            <span className="tabular-nums text-zinc-400">{formatTime(email.received_at)}</span>
+          </div>
+
+          {/* Primary summary or subject */}
+          <h3 className="text-[14.5px] font-medium leading-snug text-zinc-900">
+            {analysis ? analysis.summary : email.subject}
+          </h3>
+
+          {/* Original subject when analyzed */}
+          {analysis && (
+            <p className="mt-0.5 truncate text-xs text-zinc-500">
+              原主题：{email.subject}
+            </p>
+          )}
+
+          {/* Failed/pending hint */}
+          {!analysis && (
+            <p className="mt-1 flex items-center gap-1 text-xs text-amber-600">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {email.analysis_status === "failed"
+                  ? `AI 分析失败：${email.analysis_error || "请检查模型配置"}`
+                  : "等待 AI 分析（可点击上方同步或重试）"}
+              </span>
+            </p>
+          )}
+
+          {/* Pills & Reason */}
+          {analysis && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {analysis.event_time && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200/70">
+                  <Clock className="h-3 w-3" />
+                  {analysis.event_time}
+                </span>
+              )}
+              {analysis.event_location && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-[11.5px] text-zinc-600">
+                  <MapPin className="h-3 w-3" />
+                  {analysis.event_location}
+                </span>
+              )}
+              {analysis.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-md bg-zinc-50 px-1.5 py-0.5 text-[11px] text-zinc-500 ring-1 ring-inset ring-zinc-200/70"
+                >
+                  #{tag}
+                </span>
+              ))}
+              {analysis.reason && (
+                <span className="ml-auto text-[11px] text-zinc-400">
+                  {analysis.reason}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Hover / Active quick actions */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleStarred(email);
+            }}
+            title={email.is_starred ? "取消收藏" : "本地收藏"}
+            className={`rounded-md p-1.5 transition ${
+              email.is_starred
+                ? "text-amber-500 hover:bg-amber-50"
+                : "text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-600 group-hover:opacity-100"
+            }`}
+          >
+            <Star className={`h-4 w-4 ${email.is_starred ? "fill-amber-400" : ""}`} />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleHandled(email);
+            }}
+            title={email.is_handled ? "取消已处理" : "本地标记已处理"}
+            className={`rounded-md p-1.5 transition ${
+              email.is_handled
+                ? "bg-emerald-50 text-emerald-600"
+                : "text-zinc-300 opacity-0 hover:bg-zinc-100 hover:text-zinc-700 group-hover:opacity-100"
+            }`}
+          >
+            <Check className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}

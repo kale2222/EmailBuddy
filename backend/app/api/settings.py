@@ -1,0 +1,68 @@
+"""AI model configuration and user preference endpoints."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from app.agent.analyzer import EmailAnalyzer
+from app.db.crypto import get_cipher
+from app.db.database import db
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+class SettingsUpdate(BaseModel):
+    ai_base_url: str | None = None
+    ai_api_key: str | None = None
+    ai_model: str | None = None
+    user_preference_prompt: str | None = None
+
+
+class AITestRequest(BaseModel):
+    ai_base_url: str
+    ai_api_key: str | None = None
+    ai_model: str
+
+
+@router.get("")
+def get_settings() -> dict:
+    s = db.get_settings()
+    has_key = bool(s.get("ai_api_key_encrypted", "").strip())
+    return {
+        "ai_base_url": s.get("ai_base_url", ""),
+        "ai_model": s.get("ai_model", ""),
+        "has_api_key": has_key,
+        "user_preference_prompt": s.get("user_preference_prompt", ""),
+    }
+
+
+@router.put("")
+def update_settings(payload: SettingsUpdate) -> dict:
+    if payload.ai_base_url is not None:
+        db.set_setting("ai_base_url", payload.ai_base_url.strip())
+    if payload.ai_model is not None:
+        db.set_setting("ai_model", payload.ai_model.strip())
+    if payload.user_preference_prompt is not None:
+        db.set_setting("user_preference_prompt", payload.user_preference_prompt.strip())
+    if payload.ai_api_key is not None and payload.ai_api_key.strip() != "":
+        db.set_setting("ai_api_key_encrypted", get_cipher().encrypt(payload.ai_api_key.strip()))
+
+    return get_settings()
+
+
+@router.post("/test-ai")
+def test_ai_connection(payload: AITestRequest) -> dict:
+    api_key = (payload.ai_api_key or "").strip()
+    if not api_key:
+        saved_enc = db.get_settings().get("ai_api_key_encrypted", "").strip()
+        if saved_enc:
+            api_key = get_cipher().decrypt(saved_enc)
+
+    analyzer = EmailAnalyzer(
+        base_url=payload.ai_base_url,
+        api_key=api_key,
+        model=payload.ai_model,
+    )
+    ok, message = analyzer.test_connection()
+    return {"ok": ok, "message": message}

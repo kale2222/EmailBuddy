@@ -16,6 +16,19 @@
 - 路线图与灵感收集箱：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 协作规范与开发约束：[AGENTS.md](AGENTS.md)
 
-## 快速开始
+## 快速开始（v0.1）
 
-> 当前项目处于初始化阶段，MVP 代码搭建完成后将在此补充一键启动命令与环境配置说明。
+前置条件：本机已安装 `uv`（Python 3.13+）和 `Node.js`（v20+）。
+
+```bash
+# 1. 安装后端依赖
+cd backend && uv sync
+
+# 2. 安装前端依赖
+cd ../frontend && npm install
+
+# 3. 一键启动前后端（默认端口：前端 5173，后端 8000）
+cd .. && ./scripts/dev.sh
+```
+
+启动后在浏览器打开 `http://127.0.0.1:5173`，点击「添加邮箱账户」与「配置 AI 模型」即可开始使用。所有数据仅保存在本地 `data/` 目录（已被 `.gitignore` 屏蔽），邮箱授权码与 API Key 均采用本地密钥加密存储。

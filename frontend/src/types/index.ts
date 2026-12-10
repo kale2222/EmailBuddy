@@ -1,0 +1,73 @@
+export type EmailCategory = "action_required" | "event_opportunity" | "fyi" | "noise";
+
+export interface EmailAnalysis {
+  category: EmailCategory;
+  summary: string;
+  reason: string;
+  event_time: string | null;
+  event_location: string | null;
+  tags: string[];
+  model_used: string;
+}
+
+export interface EmailItem {
+  id: number;
+  account_id: number;
+  account_name: string;
+  account_email: string;
+  subject: string;
+  sender_name: string;
+  sender_email: string;
+  received_at: string;
+  snippet: string;
+  is_handled: boolean;
+  is_starred: boolean;
+  analysis_status: "pending" | "done" | "failed";
+  analysis_error: string | null;
+  analysis: EmailAnalysis | null;
+  body_text?: string;
+  body_html?: string;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  email: string;
+  provider_type: string;
+  imap_host: string;
+  imap_port: number;
+  use_ssl: boolean;
+  enabled: boolean;
+  last_sync_at: string | null;
+  created_at: string;
+}
+
+export interface ImapPreset {
+  id: string;
+  label: string;
+  imap_host: string;
+  imap_port: number;
+  use_ssl: boolean;
+  hint: string;
+}
+
+export interface AppSettings {
+  ai_base_url: string;
+  ai_model: string;
+  has_api_key: boolean;
+  user_preference_prompt: string;
+}
+
+export interface SyncReport {
+  accounts: Array<{
+    account_id: number;
+    account_name: string;
+    fetched: number;
+    inserted: number;
+    error: string | null;
+  }>;
+  total_inserted: number;
+  analyzed_ok: number;
+  analyzed_failed: number;
+  ai_skipped_reason: string | null;
+}

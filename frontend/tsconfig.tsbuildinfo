@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/emailcard.tsx","./src/components/emaildrawer.tsx","./src/components/settingsmodal.tsx","./src/components/sidebar.tsx","./src/types/index.ts"],"version":"5.7.3"}

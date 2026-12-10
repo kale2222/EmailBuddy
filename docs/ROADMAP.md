@@ -29,25 +29,25 @@
 **目标**：砍掉一切锦上添花，最快速度跑通「多邮箱拉取 → AI 行动意图四分法 → 本地阅读原文」的最小闭环。
 
 ### 1. 基础骨架与本地存储
-- [ ] 初始化 `backend/`（Python 3.13 + `uv` + FastAPI）与 `frontend/`（React + TypeScript + Vite + Tailwind）
-- [ ] 设计最小 SQLite Schema：`accounts`、`emails`、`email_analyses`、`settings`
-- [ ] 实现 IMAP 授权码与 AI API Key 的本地加密存储
+- [x] 初始化 `backend/`（Python 3.13 + `uv` + FastAPI）与 `frontend/`（React + TypeScript + Vite + Tailwind）
+- [x] 设计最小 SQLite Schema：`accounts`、`emails`、`email_analyses`、`settings`
+- [x] 实现 IMAP 授权码与 AI API Key 的本地加密存储
 
 ### 2. 多邮箱只读同步（IMAP）
-- [ ] 抽象 `MailProvider` 接口，实现标准 `IMAPProvider`（严格只读，绝不改动原邮箱）
-- [ ] 内置常见邮箱预设（QQ 邮箱、163、高校企业邮 / Coremail / 腾讯企业邮）+ 自定义 IMAP + 连接测试
-- [ ] 首次同步拉取最近 7 天，支持手动一键刷新 & 打开页面增量检查
-- [ ] 兼容中文编码（GBK/GB18030/UTF-8）与 HTML 正文清洗
+- [x] 抽象 `MailProvider` 接口，实现标准 `IMAPProvider`（严格只读，绝不改动原邮箱）
+- [x] 内置常见邮箱预设（QQ 邮箱、163、高校企业邮 / Coremail / 腾讯企业邮）+ 自定义 IMAP + 连接测试
+- [x] 首次同步拉取最近 7 天，支持手动一键刷新 & 打开页面增量检查
+- [x] 兼容中文编码（GBK/GB18030/UTF-8）与 HTML 正文清洗
 
 ### 3. AI 行动意图四分法（纯 LLM 极简版）
-- [ ] 接入 OpenAI 兼容接口（可配置 `Base URL` / `API Key` / `Model`，兼容 DeepSeek/通义千问/OpenAI/Gemini/Ollama）
-- [ ] 支持设置一段「我的自然语言关注偏好」
-- [ ] 结构化输出：行动意图分类（`待办与截止` / `活动与机会` / `值得了解` / `已过滤噪音`）、一句话摘要、极简分流理由、提取出的关键时间/地点（如有）
+- [x] 接入 OpenAI 兼容接口（可配置 `Base URL` / `API Key` / `Model`，兼容 DeepSeek/通义千问/OpenAI/Gemini/Ollama）
+- [x] 支持设置一段「我的自然语言关注偏好」
+- [x] 结构化输出：行动意图分类（`待办与截止` / `活动与机会` / `值得了解` / `已过滤噪音`）、一句话摘要、极简分流理由、提取出的关键时间/地点（如有）
 
 ### 4. 极简 Web 仪表盘
-- [ ] 按行动意图四类分组展示邮件卡片（`已过滤噪音` 默认折叠）
-- [ ] 点击卡片打开原文抽屉，支持本地标记「已处理 / 收藏」
-- [ ] 极简设置页（邮箱账户管理 + AI 模型与偏好配置）
+- [x] 按行动意图四类分组展示邮件卡片（`已过滤噪音` 默认折叠）
+- [x] 点击卡片打开原文抽屉，支持本地标记「已处理 / 收藏」
+- [x] 极简设置页（邮箱账户管理 + AI 模型与偏好配置）
 
 > **v0.1 刻意不做（Non-Goals）**：顶部聚合简报、VIP/屏蔽规则引擎、噪音聚类统计、一键纠偏、定时后台轮询。
 
