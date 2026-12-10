@@ -1,6 +1,6 @@
-# 邮件助手（Mail Assistant）
+# EmailBuddy
 
-一个本地运行的多邮箱聚合与 AI 简报助手，帮助你把高校邮箱、QQ 邮箱和各类企业邮箱集中到一起，自动过滤低价值噪音，快速掌握今日动态与本周重要事项（如学校活动、学术通知、截止日期等）。
+一个本地运行的多邮箱聚合与 AI 邮件伙伴（Mail Agent），帮助你把高校邮箱、QQ 邮箱和各类企业邮箱集中到一起，自动过滤低价值噪音，快速掌握今日动态与本周重要事项（如学校活动、学术通知、截止日期等）。
 
 ## 核心特性（MVP 规划）
 
@@ -10,8 +10,11 @@
 
 ## 项目文档
 
+- 简洁版产品方案（含 Mermaid 流程图）：[docs/PRD_BRIEF.md](docs/PRD_BRIEF.md)
+- 完整版 PRD（工程与 AI PM 指标）：[docs/PRD.md](docs/PRD.md)
+- 竞品分析报告（商业 + 开源）：[docs/COMPETITIVE_ANALYSIS.md](docs/COMPETITIVE_ANALYSIS.md)
+- 路线图与灵感收集箱：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 协作规范与开发约束：[AGENTS.md](AGENTS.md)
-- 完整路线图与灵感收集箱：[docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## 快速开始
 
