@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EmailBuddy v0.1 — 交互原型</title>
+  <style>
+    :root {
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --surface-subtle: #f2f4f7;
+      --border: #e6e8ec;
+      --border-hover: #cfd5df;
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #9ca3af;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+
+      --cat-action: #dc2626;
+      --cat-action-bg: #fef2f2;
+      --cat-action-border: #fecaca;
+
+      --cat-event: #7c3aed;
+      --cat-event-bg: #f5f3ff;
+      --cat-event-border: #ddd6fe;
+
+      --cat-fyi: #0284c7;
+      --cat-fyi-bg: #f0f9ff;
+      --cat-fyi-border: #bae6fd;
+
+      --cat-noise: #6b7280;
+      --cat-noise-bg: #f3f4f6;
+      --cat-noise-border: #e5e7eb;
+
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
+      --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.08);
+      --shadow-drawer: -12px 0 36px rgba(16, 24, 40, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text-primary);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+    }
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .sync-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-left: 6px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .select, .btn {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-primary);
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .select:hover, .btn:hover {
+      border-color: var(--border-hover);
+      background: #fafafa;
+    }
+    .btn-primary {
+      background: var(--text-primary);
+      color: #fff;
+      border-color: var(--text-primary);
+      font-weight: 500;
+    }
+    .btn-primary:hover {
+      background: #1f2937;
+      border-color: #1f2937;
+    }
+    .btn-toggle.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #bfdbfe;
+      font-weight: 500;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 22px 20px 80px;
+    }
+
+    /* Status Strip */
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+    }
+    .status-summary {
+      font-size: 13px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .readonly-tag {
+      font-size: 12px;
+      color: #059669;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 3px 10px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Category Sections */
+    .section {
+      margin-bottom: 24px;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .section-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    .section-title {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .section-count {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--surface-subtle);
+      padding: 1px 8px;
+      border-radius: 999px;
+    }
+    .section-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Email Card */
+    .card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 15px 18px;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      position: relative;
+      border-left: 4px solid transparent;
+    }
+    .card:hover {
+      border-color: var(--border-hover);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
+    .card.cat-action { border-left-color: var(--cat-action); }
+    .card.cat-event { border-left-color: var(--cat-event); }
+    .card.cat-fyi { border-left-color: var(--cat-fyi); }
+    .card.cat-noise { border-left-color: var(--cat-noise); opacity: 0.85; }
+    .card.handled {
+      opacity: 0.56;
+      background: #fafbfc;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+      flex-wrap: wrap;
+    }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+    .mailbox-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .mb-sustech { background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; }
+    .mb-suat { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+    .mb-qq { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .icon-btn:hover { background: var(--surface-subtle); color: var(--text-primary); }
+    .icon-btn.active-done { background: #ecfdf5; color: #059669; border-color: #a7f3d0; }
+    .icon-btn.active-star { background: #fefce8; color: #ca8a04; border-color: #fde047; }
+
+    .card-summary {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .card-subject {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+    .card-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .time-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fde68a;
+    }
+    .loc-pill {
+      font-size: 12px;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+    }
+    .tag-pill {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: #f3f4f6;
+      color: #4b5563;
+    }
+    .reason-text {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Noise Collapsible */
+    .noise-toggle {
+      width: 100%;
+      background: var(--surface);
+      border: 1px dashed var(--border-hover);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      color: var(--text-secondary);
+      font-size: 13px;
+      transition: background 0.15s;
+    }
+    .noise-toggle:hover { background: var(--surface-subtle); }
+
+    /* Drawer Overlay */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.35);
+      backdrop-filter: blur(2px);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .overlay.open { opacity: 1; pointer-events: auto; }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(580px, 94vw);
+      height: 100vh;
+      background: var(--surface);
+      box-shadow: var(--shadow-drawer);
+      z-index: 50;
+      transform: translateX(100%);
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .drawer-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .ai-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 18px;
+    }
+    .ai-box-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+    .email-full-subject {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .email-full-meta {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .email-content {
+      font-size: 14px;
+      color: #1f2937;
+      white-space: pre-line;
+      line-height: 1.75;
+    }
+    .drawer-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #fafbfc;
+    }
+
+    /* Settings Modal */
+    .modal {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -48%) scale(0.97);
+      width: min(680px, 94vw);
+      max-height: 86vh;
+      background: var(--surface);
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.2);
+      z-index: 60;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .modal-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: #fafbfc;
+    }
+    .tab-btn {
+      padding: 12px 14px;
+      border: none;
+      background: none;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .modal-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .account-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin-bottom: 10px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 12px;
+    }
+    .form-group label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .input, .textarea {
+      font-family: inherit;
+      font-size: 13px;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text-primary);
+    }
+    .textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #111827;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .spin { display: inline-block; animation: spin 0.9s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 20px;
+      color: var(--text-muted);
+      font-size: 13px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-md);
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">EB</div>
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="brand-title">EmailBuddy</span>
+          <span class="brand-badge">v0.1 原型</span>
+        </div>
+        <div class="sync-meta" id="syncMeta">上次同步：刚刚 · 近 7 天 · 3 个邮箱</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <select class="select" id="accountFilter" aria-label="按邮箱筛选">
+        <option value="all">全部邮箱 (3)</option>
+        <option value="sustech">南科大邮箱</option>
+        <option value="suat">深理工邮箱</option>
+        <option value="qq">QQ 邮箱</option>
+      </select>
+
+      <button class="btn btn-toggle" id="toggleHideHandled">隐藏已处理</button>
+      <button class="btn btn-toggle" id="toggleStarred">仅看收藏 ★</button>
+
+      <button class="btn btn-primary" id="syncBtn">
+        <span id="syncIcon">↻</span>
+        <span id="syncText">同步并分析</span>
+      </button>
+
+      <button class="btn" id="openSettingsBtn">⚙ 设置</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="container">
+    <div class="status-strip">
+      <div class="status-summary" id="statusSummary"></div>
+      <div class="readonly-tag">🔒 原邮箱只读模式 · 绝不修改服务器状态</div>
+    </div>
+
+    <div id="board"></div>
+  </main>
+
+  <!-- Drawer Backdrop & Email Detail Drawer -->
+  <div class="overlay" id="overlay"></div>
+
+  <aside class="drawer" id="emailDrawer" aria-hidden="true">
+    <div class="drawer-header">
+      <div id="drawerBadge"></div>
+      <button class="btn" id="closeDrawerBtn">关闭 ✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-footer">
+      <span style="font-size:12px;color:var(--text-muted);">仅保存本地状态，不会改动原邮箱</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="drawerStarBtn">★ 收藏</button>
+        <button class="btn btn-primary" id="drawerHandleBtn">✓ 标记已处理</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Settings Modal -->
+  <div class="modal" id="settingsModal" aria-hidden="true">
+    <div class="drawer-header">
+      <strong style="font-size:16px;">EmailBuddy 设置</strong>
+      <button class="btn" id="closeSettingsBtn">关闭 ✕</button>
+    </div>
+    <div class="modal-tabs">
+      <button class="tab-btn active" data-tab="accounts">邮箱账户（IMAP 只读）</button>
+      <button class="tab-btn" data-tab="ai">AI 模型与关注偏好</button>
+    </div>
+    <div class="modal-body" id="settingsBody"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const EMAILS = [
+      {
+        id: 1,
+        accountKey: "sustech",
+        accountName: "南科大邮箱",
+        accountClass: "mb-sustech",
+        category: "action_required",
+        sender: "张教授 <zhang@sustech.edu.cn>",
+        time: "今天 10:15",
+        subject: "Re: 开题报告初稿修改意见，请本周四前反馈定稿",
+        summary: "导师已批注开题报告第 3 章实验设计，需在周四 18:00 前发回修改稿。",
+        reason: "来自导师且包含明确截止时间与回复要求",
+        eventTime: "截止：本周四 18:00",
+        eventLocation: null,
+        tags: ["导师邮件", "论文开题"],
+        handled: false,
+        starred: true,
+        body: "同学你好，\n\n我看了你发来的开题报告初稿，整体方向不错，但第 3 章评测指标部分还需要补充对比基线（建议加上召回率与单次调用成本的统计）。\n\n请按批注修改后，在本周四（12月12日）18:00 前把修订版发我邮箱，周五组会我们直接过定稿。\n\n祝好，\n张老师"
+      },
+      {
+        id: 2,
+        accountKey: "suat",
+        accountName: "深理工邮箱",
+        accountClass: "mb-suat",
+        category: "action_required",
+        sender: "研究生院培养办 <gs@suat-sz.edu.cn>",
+        time: "今天 09:02",
+        subject: "【重要提醒】2026 学年冬季科研补助与学籍信息核对通知",
+        summary: "需登录教学系统核对科研补助银行卡信息，逾期将顺延至下月发放。",
+        reason: "涉及个人补助发放与明确操作截止日期",
+        eventTime: "截止：明天 17:00",
+        eventLocation: "深理工教学服务系统",
+        tags: ["教务通知", "补助核对"],
+        handled: false,
+        starred: false,
+        body: "各位同学：\n\n请于 12 月 11 日（明天）17:00 前登录深理工综合教务系统 -> 个人补助栏目，核对本人银行卡号与开户行信息。\n\n信息无误请点击「确认提交」；逾期未确认者将顺延至下月批次发放。\n\n研究生院培养办"
+      },
+      {
+        id: 3,
+        accountKey: "sustech",
+        accountName: "南科大邮箱",
+        accountClass: "mb-sustech",
+        category: "event_opportunity",
+        sender: "计算机系学术通知 <cse-seminar@sustech.edu.cn>",
+        time: "今天 08:40",
+        subject: "【前沿讲座】从 Workflow 到 Ambient Agent：大模型个人助理的工程实践",
+        summary: "周四下午图书馆报告厅举办 AI Agent 工程实践讲座，现场提供茶歇与交流。",
+        reason: "匹配你关注的「校园活动与 AI 学术讲座」偏好",
+        eventTime: "周四 14:30 - 16:30",
+        eventLocation: "琳恩图书馆 111 报告厅",
+        tags: ["学术讲座", "AI Agent"],
+        handled: false,
+        starred: false,
+        body: "主题：从 Workflow 到 Ambient Agent：大模型个人助理的工程实践\n主讲人：李博士（资深 AI 系统架构师）\n时间：2026年12月12日（周四）14:30 - 16:30\n地点：琳恩图书馆 111 报告厅\n\n内容涵盖：Tool-Calling 设计、Eval 评测闭环、Human-in-the-Loop 交互模式。欢迎感兴趣的同学扫描海报二维码报名参加！"
+      },
+      {
+        id: 4,
+        accountKey: "suat",
+        accountName: "深理工邮箱",
+        accountClass: "mb-suat",
+        category: "event_opportunity",
+        sender: "创新创业学院 <innovation@suat-sz.edu.cn>",
+        time: "昨天 19:20",
+        subject: "2026 粤港澳高校 AI 产品黑客松（Hackathon）招募公告",
+        summary: "本周末举办 24 小时 AI 产品黑客松，含产品经理与开发者赛道，免报名费。",
+        reason: "高相关校园竞赛与 AI 产品实践机会",
+        eventTime: "本周六 09:00 起",
+        eventLocation: "明珠校区创新工坊",
+        tags: ["校园活动", "黑客松", "AI产品"],
+        handled: false,
+        starred: true,
+        body: "各位同学：\n\n2026 粤港澳高校 AI 产品黑客松现已开放组队报名！本届特别增设「最佳 AI 产品体验奖」，欢迎产品经理、设计与工程同学跨校组队。\n\n时间：12月14日（周六）09:00 - 12月15日（周日）15:00\n地点：深理工明珠校区创新工坊\n福利：全程餐饮支持 + 头部大厂 AI PM 导师 1v1 指导。"
+      },
+      {
+        id: 5,
+        accountKey: "sustech",
+        accountName: "南科大邮箱",
+        accountClass: "mb-sustech",
+        category: "fyi",
+        sender: "CS309 助教 <ta-cs309@sustech.edu.cn>",
+        time: "昨天 16:10",
+        subject: "第 10 周课件与期末复习大纲已上传至 Blackboard",
+        summary: "课程第 10 周 PPT 与期末重点大纲已更新，无需立即回复。",
+        reason: "课程资料更新，值得了解但不紧急",
+        eventTime: null,
+        eventLocation: "Blackboard 课程平台",
+        tags: ["课程资料"],
+        handled: false,
+        starred: false,
+        body: "同学们好，\n\n第 10 周课件和期末复习范围大纲已经上传至 Blackboard -> Course Materials，请大家自行下载复习。本周无新增书面作业。\n\nCS309 教学团队"
+      },
+      {
+        id: 6,
+        accountKey: "qq",
+        accountName: "QQ 邮箱",
+        accountClass: "mb-qq",
+        category: "fyi",
+        sender: "招银信用卡电子账单 <bill@cmbchina.com>",
+        time: "昨天 11:05",
+        subject: "您 12 月份信用卡电子账单已生成（本期应还 682.40 元）",
+        summary: "12 月账单应还 682.40 元，最后还款日为 12 月 26 日。",
+        reason: "个人财务账单提醒",
+        eventTime: "还款日：12月26日",
+        eventLocation: null,
+        tags: ["账单提醒"],
+        handled: true,
+        starred: false,
+        body: "尊敬的客户：\n\n您 2026 年 12 月账单已生成。\n本期应还金额：RMB 682.40\n最后还款日：2026年12月26日\n\n如已开通自动还款请忽略此邮件。"
+      },
+      {
+        id: 7,
+        accountKey: "qq",
+        accountName: "QQ 邮箱",
+        accountClass: "mb-qq",
+        category: "noise",
+        sender: "某云服务促销 <promo@cloud-example.com>",
+        time: "今天 07:30",
+        subject: "【双十二狂欢】轻量服务器 1 折起，限量秒杀最后一天！",
+        summary: "商业促销推广邮件，无个人行动要求。",
+        reason: "营销推广广告（匹配偏好：忽略推广）",
+        eventTime: null,
+        eventLocation: null,
+        tags: ["广告推广"],
+        handled: false,
+        starred: false,
+        body: "双十二年终大促开启！新人专享服务器低至 1 折，点击立即抢购..."
+      },
+      {
+        id: 8,
+        accountKey: "qq",
+        accountName: "QQ 邮箱",
+        accountClass: "mb-qq",
+        category: "noise",
+        sender: "GitHub <noreply@github.com>",
+        time: "昨天 22:18",
+        subject: "[GitHub] Please verify your device (Code: 482910)",
+        summary: "已过期的设备登录验证码通知。",
+        reason: "一次性登录验证码（噪音）",
+        eventTime: null,
+        eventLocation: null,
+        tags: ["验证码"],
+        handled: false,
+        starred: false,
+        body: "A sign in attempt requires further verification. Verification code: 482910. This code expires in 10 minutes."
+      },
+      {
+        id: 9,
+        accountKey: "sustech",
+        accountName: "南科大邮箱",
+        accountClass: "mb-sustech",
+        category: "noise",
+        sender: "某期刊自动推送 <alerts@springer-example.com>",
+        time: "前天 06:00",
+        subject: "Weekly Table of Contents Alert - Journal of Example",
+        summary: "期刊目录自动订阅推送。",
+        reason: "常规自动订阅邮件",
+        eventTime: null,
+        eventLocation: null,
+        tags: ["自动订阅"],
+        handled: false,
+        starred: false,
+        body: "Here is your weekly automated table of contents alert..."
+      }
+    ];
+
+    const CATEGORIES = [
+      { key: "action_required", title: "待办与截止", desc: "需要你回复、提交或有明确 DDL", dot: "var(--cat-action)", cls: "cat-action", pillBg: "var(--cat-action-bg)", pillColor: "var(--cat-action)" },
+      { key: "event_opportunity", title: "活动与机会", desc: "校园讲座、比赛、宣讲会与实践机会", dot: "var(--cat-event)", cls: "cat-event", pillBg: "var(--cat-event-bg)", pillColor: "var(--cat-event)" },
+      { key: "fyi", title: "值得了解", desc: "课程资料、常规通知与账单", dot: "var(--cat-fyi)", cls: "cat-fyi", pillBg: "var(--cat-fyi-bg)", pillColor: "var(--cat-fyi)" },
+      { key: "noise", title: "已过滤噪音", desc: "验证码、广告推广与平台自动通知", dot: "var(--cat-noise)", cls: "cat-noise", pillBg: "var(--cat-noise-bg)", pillColor: "var(--cat-noise)" }
+    ];
+
+    const state = {
+      accountFilter: "all",
+      hideHandled: false,
+      onlyStarred: false,
+      noiseExpanded: false,
+      activeEmailId: null,
+      settingsTab: "accounts",
+      preference: "我是一名高校学生，重点关注：南科大/深理工的校园活动、AI 与科技类学术讲座、黑客松与实习机会、导师与课程作业/截止日期通知、个人账单提醒；请将验证码、营销广告、无实质内容的平台自动通知归入「已过滤噪音」。"
+    };
+
+    const boardEl = document.getElementById("board");
+    const statusSummaryEl = document.getElementById("statusSummary");
+    const overlayEl = document.getElementById("overlay");
+    const drawerEl = document.getElementById("emailDrawer");
+    const drawerBodyEl = document.getElementById("drawerBody");
+    const drawerBadgeEl = document.getElementById("drawerBadge");
+    const drawerHandleBtn = document.getElementById("drawerHandleBtn");
+    const drawerStarBtn = document.getElementById("drawerStarBtn");
+    const settingsModalEl = document.getElementById("settingsModal");
+    const settingsBodyEl = document.getElementById("settingsBody");
+    const toastEl = document.getElementById("toast");
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
+    }
+
+    function getFilteredEmails() {
+      return EMAILS.filter(e => {
+        if (state.accountFilter !== "all" && e.accountKey !== state.accountFilter) return false;
+        if (state.hideHandled && e.handled) return false;
+        if (state.onlyStarred && !e.starred) return false;
+        return true;
+      });
+    }
+
+    function render() {
+      const list = getFilteredEmails();
+      const counts = {
+        action_required: list.filter(e => e.category === "action_required").length,
+        event_opportunity: list.filter(e => e.category === "event_opportunity").length,
+        fyi: list.filter(e => e.category === "fyi").length,
+        noise: list.filter(e => e.category === "noise").length
+      };
+
+      statusSummaryEl.innerHTML = `
+        <span>近 7 天共 <strong>${list.length}</strong> 封邮件：</span>
+        <span class="stat-pill" style="background:var(--cat-action-bg);color:var(--cat-action);">待办 ${counts.action_required}</span>
+        <span class="stat-pill" style="background:var(--cat-event-bg);color:var(--cat-event);">活动 ${counts.event_opportunity}</span>
+        <span class="stat-pill" style="background:var(--cat-fyi-bg);color:var(--cat-fyi);">了解 ${counts.fyi}</span>
+        <span class="stat-pill" style="background:var(--cat-noise-bg);color:var(--cat-noise);">已过滤 ${counts.noise}</span>
+      `;
+
+      boardEl.innerHTML = CATEGORIES.map(cat => {
+        const items = list.filter(e => e.category === cat.key);
+        if (cat.key === "noise") {
+          return `
+            <section class="section">
+              <button class="noise-toggle" id="noiseToggleBtn">
+                <span>
+                  <strong>已过滤噪音（${items.length} 封）</strong>
+                  <span style="color:var(--text-muted);margin-left:8px;">验证码、广告推广、自动订阅 — 默认折叠，点击随时核查</span>
+                </span>
+                <span>${state.noiseExpanded ? "收起 ▲" : "展开查看 ▼"}</span>
+              </button>
+              ${state.noiseExpanded ? `
+                <div class="card-list" style="margin-top:10px;">
+                  ${items.length ? items.map(e => renderCard(e, cat.cls)).join("") : `<div class="empty-state">当前筛选下没有噪音邮件</div>`}
+                </div>
+              ` : ""}
+            </section>
+          `;
+        }
+
+        return `
+          <section class="section">
+            <div class="section-header">
+              <div class="section-title-group">
+                <span class="section-dot" style="background:${cat.dot};"></span>
+                <span class="section-title">${cat.title}</span>
+                <span class="section-count">${items.length}</span>
+              </div>
+              <span class="section-desc">${cat.desc}</span>
+            </div>
+            <div class="card-list">
+              ${items.length ? items.map(e => renderCard(e, cat.cls)).join("") : `<div class="empty-state">当前没有「${cat.title}」邮件</div>`}
+            </div>
+          </section>
+        `;
+      }).join("");
+
+      const noiseBtn = document.getElementById("noiseToggleBtn");
+      if (noiseBtn) {
+        noiseBtn.onclick = () => {
+          state.noiseExpanded = !state.noiseExpanded;
+          render();
+        };
+      }
+
+      document.querySelectorAll(".card").forEach(card => {
+        card.onclick = (ev) => {
+          if (ev.target.closest(".icon-btn")) return;
+          openDrawer(Number(card.dataset.id));
+        };
+      });
+
+      document.querySelectorAll("[data-action='handle']").forEach(btn => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          toggleHandled(Number(btn.dataset.id));
+        };
+      });
+
+      document.querySelectorAll("[data-action='star']").forEach(btn => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          toggleStarred(Number(btn.dataset.id));
+        };
+      });
+    }
+
+    function renderCard(e, cls) {
+      return `
+        <article class="card ${cls} ${e.handled ? "handled" : ""}" data-id="${e.id}">
+          <div class="card-top">
+            <div class="card-meta">
+              <span class="mailbox-badge ${e.accountClass}">${e.accountName}</span>
+              <strong>${escapeHtml(e.sender.split("<")[0].trim())}</strong>
+              <span>· ${e.time}</span>
+            </div>
+            <div class="card-actions">
+              <button class="icon-btn ${e.starred ? "active-star" : ""}" data-action="star" data-id="${e.id}" title="本地收藏">
+                ${e.starred ? "★ 已收藏" : "☆ 收藏"}
+              </button>
+              <button class="icon-btn ${e.handled ? "active-done" : ""}" data-action="handle" data-id="${e.id}" title="本地标记已处理">
+                ${e.handled ? "✓ 已处理" : "标记已处理"}
+              </button>
+            </div>
+          </div>
+
+          <div class="card-summary">${escapeHtml(e.summary)}</div>
+          <div class="card-subject">原主题：${escapeHtml(e.subject)}</div>
+
+          <div class="card-bottom">
+            <div class="pill-row">
+              ${e.eventTime ? `<span class="time-pill">🕒 ${escapeHtml(e.eventTime)}</span>` : ""}
+              ${e.eventLocation ? `<span class="loc-pill">📍 ${escapeHtml(e.eventLocation)}</span>` : ""}
+              ${e.tags.map(t => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("")}
+            </div>
+            <span class="reason-text">AI 理由：${escapeHtml(e.reason)}</span>
+          </div>
+        </article>
+      `;
+    }
+
+    function toggleHandled(id) {
+      const email = EMAILS.find(e => e.id === id);
+      if (!email) return;
+      email.handled = !email.handled;
+      render();
+      if (state.activeEmailId === id) renderDrawerContent(email);
+      showToast(email.handled ? "已本地标记为「已处理」（原邮箱未改动）" : "已恢复为未处理");
+    }
+
+    function toggleStarred(id) {
+      const email = EMAILS.find(e => e.id === id);
+      if (!email) return;
+      email.starred = !email.starred;
+      render();
+      if (state.activeEmailId === id) renderDrawerContent(email);
+      showToast(email.starred ? "已添加到本地收藏 ★" : "已取消收藏");
+    }
+
+    function openDrawer(id) {
+      const email = EMAILS.find(e => e.id === id);
+      if (!email) return;
+      state.activeEmailId = id;
+      renderDrawerContent(email);
+      overlayEl.classList.add("open");
+      drawerEl.classList.add("open");
+      drawerEl.setAttribute("aria-hidden", "false");
+    }
+
+    function renderDrawerContent(e) {
+      const cat = CATEGORIES.find(c => c.key === e.category);
+      drawerBadgeEl.innerHTML = `
+        <span class="mailbox-badge ${e.accountClass}">${e.accountName}</span>
+        <span class="stat-pill" style="background:${cat.pillBg};color:${cat.pillColor};margin-left:6px;">${cat.title}</span>
+      `;
+      drawerBodyEl.innerHTML = `
+        <div class="ai-box">
+          <div class="ai-box-label">✨ EmailBuddy AI 解析</div>
+          <div style="font-size:14px;font-weight:600;margin-bottom:6px;">${escapeHtml(e.summary)}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">分流理由：${escapeHtml(e.reason)}</div>
+          <div class="pill-row">
+            ${e.eventTime ? `<span class="time-pill">🕒 ${escapeHtml(e.eventTime)}</span>` : ""}
+            ${e.eventLocation ? `<span class="loc-pill">📍 ${escapeHtml(e.eventLocation)}</span>` : ""}
+            ${e.tags.map(t => `<span class="tag-pill">#${escapeHtml(t)}</span>`).join("")}
+          </div>
+        </div>
+
+        <h2 class="email-full-subject">${escapeHtml(e.subject)}</h2>
+        <div class="email-full-meta">
+          <div><strong>发件人：</strong>${escapeHtml(e.sender)}</div>
+          <div><strong>接收邮箱：</strong>${e.accountName} · ${e.time}</div>
+        </div>
+        <div class="email-content">${escapeHtml(e.body)}</div>
+      `;
+
+      drawerStarBtn.textContent = e.starred ? "★ 已收藏" : "☆ 收藏";
+      drawerStarBtn.onclick = () => toggleStarred(e.id);
+      drawerHandleBtn.textContent = e.handled ? "✓ 已处理（点击撤销）" : "✓ 标记已处理";
+      drawerHandleBtn.onclick = () => toggleHandled(e.id);
+    }
+
+    function closeAllModals() {
+      overlayEl.classList.remove("open");
+      drawerEl.classList.remove("open");
+      settingsModalEl.classList.remove("open");
+      state.activeEmailId = null;
+    }
+
+    function renderSettings() {
+      if (state.settingsTab === "accounts") {
+        settingsBodyEl.innerHTML = `
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
+            所有邮箱均通过 <strong>IMAP 只读协议</strong> 连接，授权码使用本地密钥加密存储在 SQLite 中。
+          </div>
+
+          <div class="account-row">
+            <div>
+              <strong>南科大邮箱</strong> <span class="mailbox-badge mb-sustech">IMAP SSL</span>
+              <div style="font-size:12px;color:var(--text-muted);">student@mail.sustech.edu.cn · imap.exmail.qq.com:993</div>
+            </div>
+            <button class="btn" onclick="showToast('南科大邮箱连接正常 ✓（只读模式）')">测试连接</button>
+          </div>
+
+          <div class="account-row">
+            <div>
+              <strong>深理工邮箱</strong> <span class="mailbox-badge mb-suat">IMAP SSL</span>
+              <div style="font-size:12px;color:var(--text-muted);">student@suat-sz.edu.cn · imap.suat-sz.edu.cn:993</div>
+            </div>
+            <button class="btn" onclick="showToast('深理工邮箱连接正常 ✓（只读模式）')">测试连接</button>
+          </div>
+
+          <div class="account-row">
+            <div>
+              <strong>QQ 邮箱</strong> <span class="mailbox-badge mb-qq">IMAP SSL</span>
+              <div style="font-size:12px;color:var(--text-muted);">example@qq.com · imap.qq.com:993</div>
+            </div>
+            <button class="btn" onclick="showToast('QQ 邮箱连接正常 ✓（只读模式）')">测试连接</button>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+          <strong style="font-size:14px;">+ 添加新邮箱（支持常见预设）</strong>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>快速预设</label>
+              <select class="input" id="presetSelect">
+                <option value="qq">QQ 邮箱 (imap.qq.com:993)</option>
+                <option value="tx_exmail">腾讯企业邮 / 高校邮 (imap.exmail.qq.com:993)</option>
+                <option value="163">网易 163 邮箱 (imap.163.com:993)</option>
+                <option value="custom">自定义 IMAP 服务器</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>自定义显示名称</label>
+              <input class="input" placeholder="例如：实验室邮箱" />
+            </div>
+            <div class="form-group">
+              <label>邮箱地址</label>
+              <input class="input" placeholder="you@example.edu.cn" />
+            </div>
+            <div class="form-group">
+              <label>IMAP 授权码（本地加密保存）</label>
+              <input class="input" type="password" placeholder="••••••••••••" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button class="btn" onclick="showToast('原型演示：连接测试通过 ✓')">测试连接</button>
+            <button class="btn btn-primary" onclick="showToast('原型演示：已保存邮箱配置')">保存邮箱</button>
+          </div>
+        `;
+      } else {
+        settingsBodyEl.innerHTML = `
+          <div class="form-group">
+            <label>API Base URL（兼容 DeepSeek / 通义千问 / OpenAI / 本地 Ollama）</label>
+            <input class="input" value="https://api.deepseek.com/v1" />
+          </div>
+          <div class="form-grid" style="margin-top:0;">
+            <div class="form-group">
+              <label>API Key（本地加密存储）</label>
+              <input class="input" type="password" value="sk-demo-encrypted-key" />
+            </div>
+            <div class="form-group">
+              <label>模型名称</label>
+              <input class="input" value="deepseek-chat" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>我的自然语言关注偏好（直接决定 AI 如何分流）</label>
+            <textarea class="textarea" id="prefInput">${escapeHtml(state.preference)}</textarea>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+            <button class="btn" onclick="showToast('模型连通测试成功 ✓（延迟 420ms）')">测试模型连通</button>
+            <button class="btn btn-primary" id="saveAiBtn">保存 AI 设置</button>
+          </div>
+        `;
+        document.getElementById("saveAiBtn").onclick = () => {
+          state.preference = document.getElementById("prefInput").value;
+          showToast("AI 配置与关注偏好已保存 ✓");
+        };
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    // Event bindings
+    document.getElementById("accountFilter").onchange = (e) => {
+      state.accountFilter = e.target.value;
+      render();
+    };
+    document.getElementById("toggleHideHandled").onclick = (e) => {
+      state.hideHandled = !state.hideHandled;
+      e.currentTarget.classList.toggle("active", state.hideHandled);
+      render();
+    };
+    document.getElementById("toggleStarred").onclick = (e) => {
+      state.onlyStarred = !state.onlyStarred;
+      e.currentTarget.classList.toggle("active", state.onlyStarred);
+      render();
+    };
+    document.getElementById("syncBtn").onclick = () => {
+      const icon = document.getElementById("syncIcon");
+      const text = document.getElementById("syncText");
+      icon.classList.add("spin");
+      text.textContent = "同步分析中...";
+      setTimeout(() => {
+        icon.classList.remove("spin");
+        text.textContent = "同步并分析";
+        document.getElementById("syncMeta").textContent = "上次同步：刚刚（已检查 3 个邮箱，暂无新增）";
+        showToast("同步完成：3 个邮箱均为最新 ✓");
+      }, 900);
+    };
+    document.getElementById("openSettingsBtn").onclick = () => {
+      renderSettings();
+      overlayEl.classList.add("open");
+      settingsModalEl.classList.add("open");
+    };
+    document.getElementById("closeDrawerBtn").onclick = closeAllModals;
+    document.getElementById("closeSettingsBtn").onclick = closeAllModals;
+    overlayEl.onclick = closeAllModals;
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.settingsTab = btn.dataset.tab;
+        renderSettings();
+      };
+    });
+
+    render();
+  </script>
+</body>
+</html>
