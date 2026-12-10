@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import DOMPurify from "dompurify";
-import { AlertTriangle, Ban, Check, ChevronDown, ChevronRight, Clock, MapPin, MessagesSquare, Paperclip, ShieldPlus, Sparkles, Star, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  MapPin,
+  MessagesSquare,
+  Paperclip,
+  ShieldPlus,
+  Star,
+  X,
+} from "lucide-react";
 import type { EmailCategory, EmailItem, RuleType } from "../types";
 import { getTimeStatus } from "../utils/timeStatus";
 import { Badge } from "./ui/badge";
@@ -25,11 +38,11 @@ interface EmailDrawerProps {
   onQuickSenderRule: (senderEmail: string, ruleType: RuleType, note?: string) => void;
 }
 
-const CATEGORY_PILLS: Array<{ key: EmailCategory; label: string }> = [
-  { key: "action_required", label: "待办与截止" },
-  { key: "event_opportunity", label: "活动与机会" },
-  { key: "fyi", label: "值得了解" },
-  { key: "noise", label: "已过滤噪音" },
+const CATEGORY_PILLS: Array<{ key: EmailCategory; label: string; dot: string }> = [
+  { key: "action_required", label: "待办与截止", dot: "bg-[#C43B2B]" },
+  { key: "event_opportunity", label: "活动与机会", dot: "bg-[#C47B1B]" },
+  { key: "fyi", label: "值得了解", dot: "bg-[#3B6E8C]" },
+  { key: "noise", label: "已过滤噪音", dot: "bg-stone-400" },
 ];
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -38,6 +51,15 @@ const CATEGORY_LABEL: Record<string, string> = {
   fyi: "值得了解",
   noise: "已过滤噪音",
 };
+
+function getTriageSourceLabel(source?: string): string | null {
+  if (!source) return null;
+  if (source === "llm_vip") return "VIP 保底 · AI 研判";
+  if (source === "rule_vip") return "VIP 保底 · 规则兜底";
+  if (source === "manual") return "手动纠偏";
+  if (source.startsWith("rule_")) return "0 Token 本地规则";
+  return "AI 语义研判";
+}
 
 export function EmailDrawer({
   email,
@@ -63,12 +85,13 @@ export function EmailDrawer({
         ...item,
         safeHtml: sanitizeEmailHtml(item.body_html),
       })),
-    [email?.thread_history],
+    [email?.thread_history]
   );
 
   const hasHtml = Boolean(safeHtml.trim());
   const hasAnyHtml = hasHtml || sanitizedHistory.some((item) => Boolean(item.safeHtml.trim()));
   const timeStatus = getTimeStatus(email?.analysis?.event_end_at);
+  const sourceLabel = getTriageSourceLabel(email?.analysis?.triage_source);
 
   return (
     <Sheet open={email !== null} onOpenChange={(open) => !open && onClose()}>
@@ -76,46 +99,54 @@ export function EmailDrawer({
         {email && (
           <>
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between border-b border-stone-200/80 bg-[#F8F6F1] px-6 py-3.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{email.account_name}</Badge>
                 {email.analysis && (
                   <Badge variant="default">
                     {CATEGORY_LABEL[email.analysis.category] || email.analysis.category}
                   </Badge>
                 )}
+                {sourceLabel && <Badge variant="outline">{sourceLabel}</Badge>}
                 {email.has_attachments && (
                   <Badge variant="outline">
-                    <Paperclip className="h-3 w-3" />
+                    <Paperclip className="h-3 w-3" aria-hidden="true" />
                     含附件
                   </Badge>
                 )}
               </div>
-              <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭抽屉">
-                <X className="h-4 w-4" />
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭原文抽屉">
+                <X className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-6 py-5">
               {email.analysis && (
-                <div className="mb-5 rounded-xl border border-zinc-200/90 bg-zinc-50/80 p-4">
-                  <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
-                    <Sparkles className="h-3.5 w-3.5 text-zinc-900" />
-                    <span>AI 解析摘要</span>
-                  </div>
-                  <p className="text-sm font-medium text-zinc-900">{email.analysis.summary}</p>
+                <section
+                  aria-label="邮件研判详情"
+                  className="mb-6 rounded-xl border border-stone-200/85 bg-[#F5F3EE]/70 p-4"
+                >
+                  <p className="text-[14.5px] font-medium leading-relaxed text-[#1C1917]">
+                    {email.analysis.summary}
+                  </p>
+
                   {email.analysis.reason && (
-                    <p className="mt-1 text-xs text-zinc-500">分流理由：{email.analysis.reason}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-stone-500">
+                      研判依据：{email.analysis.reason}
+                    </p>
                   )}
-                  {(email.analysis.event_time || email.analysis.event_location) && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
+
+                  {(email.analysis.event_time ||
+                    email.analysis.event_location ||
+                    email.analysis.tags.length > 0) && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       {timeStatus.kind === "expired" &&
                         email.analysis.category === "action_required" &&
                         !email.is_handled && (
                           <Badge variant="warning">
-                            <AlertTriangle className="h-3 w-3" />
-                            已过时间 · 请确认是否已完成或需跟进
+                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                            已过时间 · 请确认是否已完成
                           </Badge>
                         )}
                       {email.analysis.event_time && (
@@ -127,9 +158,11 @@ export function EmailDrawer({
                                 ? "danger"
                                 : "amber"
                           }
-                          className={timeStatus.kind === "expired" ? "line-through text-zinc-500" : ""}
+                          className={
+                            timeStatus.kind === "expired" ? "text-stone-400 line-through" : ""
+                          }
                         >
-                          <Clock className="h-3 w-3" />
+                          <Clock className="h-3 w-3" aria-hidden="true" />
                           {email.analysis.event_time}
                           {timeStatus.kind === "urgent" &&
                             timeStatus.badgeText &&
@@ -138,29 +171,42 @@ export function EmailDrawer({
                       )}
                       {email.analysis.event_location && (
                         <Badge variant="outline">
-                          <MapPin className="h-3 w-3" />
+                          <MapPin className="h-3 w-3" aria-hidden="true" />
                           {email.analysis.event_location}
                         </Badge>
                       )}
+                      {email.analysis.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md bg-white px-1.5 py-0.5 text-[11px] text-stone-500 ring-1 ring-inset ring-stone-200/80"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
                     </div>
                   )}
 
                   {/* 1-click category correction + VIP/Block sender rules */}
-                  <div className="mt-3 space-y-2 border-t border-zinc-200/80 pt-2.5">
+                  <div className="mt-3.5 space-y-2 border-t border-stone-200/80 pt-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 text-[11px] text-zinc-400">纠偏分类：</span>
+                      <span className="mr-1 text-[11px] text-stone-400">纠偏分类</span>
                       {CATEGORY_PILLS.map((cat) => {
                         const active = email.analysis?.category === cat.key;
                         return (
                           <button
                             key={cat.key}
+                            type="button"
                             onClick={() => !active && onCorrectCategory(email, cat.key)}
-                            className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] transition ${
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
                               active
-                                ? "bg-zinc-900 font-medium text-white"
-                                : "border border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
+                                ? "bg-[#1C1917] font-medium text-[#FCFBF9]"
+                                : "border border-stone-200/90 bg-white text-stone-600 hover:border-stone-300 hover:text-[#1C1917]"
                             }`}
                           >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${active ? "bg-white/80" : cat.dot}`}
+                              aria-hidden="true"
+                            />
                             {cat.label}
                           </button>
                         );
@@ -169,63 +215,79 @@ export function EmailDrawer({
 
                     {email.sender_email && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="mr-1 text-[11px] text-zinc-400">发件人规则：</span>
+                        <span className="mr-1 text-[11px] text-stone-400">发件人规则</span>
                         <button
+                          type="button"
                           onClick={() =>
                             onQuickSenderRule(email.sender_email, "vip", email.sender_name || "")
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-100"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#BFE0D2] bg-[#ECF5F1] px-2 py-0.5 text-[11px] font-medium text-[#1E5643] transition-colors hover:bg-[#DCEEE6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
                         >
-                          <ShieldPlus className="h-3 w-3" />
-                          设为 VIP（以后直进待办）
+                          <ShieldPlus className="h-3 w-3" aria-hidden="true" />
+                          设为 VIP（待办保底）
                         </button>
                         <button
+                          type="button"
                           onClick={() =>
                             onQuickSenderRule(email.sender_email, "block", email.sender_name || "")
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-stone-200/90 bg-white px-2 py-0.5 text-[11px] font-medium text-stone-600 transition-colors hover:border-[#F5C6BE] hover:bg-[#FEF2F0] hover:text-[#B42318] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
                         >
-                          <Ban className="h-3 w-3" />
+                          <Ban className="h-3 w-3" aria-hidden="true" />
                           屏蔽发件人（0 Token 拦截）
                         </button>
                       </div>
                     )}
                   </div>
-                </div>
+                </section>
               )}
 
-              <SheetTitle className="text-lg font-semibold leading-snug text-zinc-900">
+              <SheetTitle className="max-w-[58ch] text-pretty text-[18px] font-semibold leading-snug tracking-[-0.015em] text-[#1C1917]">
                 {email.subject}
               </SheetTitle>
               <SheetDescription className="sr-only">邮件原文内容查看</SheetDescription>
 
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-4 text-xs text-zinc-500">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-4 text-xs text-stone-500">
                 <div>
                   <div>
-                    发件人：<span className="text-zinc-800">{email.sender_name}</span>{" "}
-                    {email.sender_email &&
-                      email.sender_email !== email.sender_name &&
-                      `<${email.sender_email}>`}
+                    <span className="font-medium text-stone-800">{email.sender_name}</span>{" "}
+                    {email.sender_email && email.sender_email !== email.sender_name && (
+                      <span className="text-stone-400">&lt;{email.sender_email}&gt;</span>
+                    )}
                   </div>
-                  <div className="mt-0.5">
-                    接收邮箱：{email.account_email} · {new Date(email.received_at).toLocaleString("zh-CN")}
+                  <div className="mt-0.5 tabular-nums text-stone-400">
+                    收件箱 {email.account_email} ·{" "}
+                    {new Intl.DateTimeFormat("zh-CN", {
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                    }).format(new Date(email.received_at))}
                   </div>
                 </div>
 
                 {hasAnyHtml && (
-                  <div className="flex rounded-md border border-zinc-200 p-0.5 text-[11px]">
+                  <div className="flex rounded-lg border border-stone-200/90 bg-[#F5F3EE] p-0.5 text-[11px]">
                     <button
+                      type="button"
                       onClick={() => setViewMode("html")}
-                      className={`cursor-pointer rounded px-2 py-0.5 ${
-                        viewMode === "html" ? "bg-zinc-900 text-white" : "text-zinc-500"
+                      className={`cursor-pointer rounded-md px-2 py-0.5 transition-colors ${
+                        viewMode === "html"
+                          ? "bg-white font-medium text-[#1C1917] shadow-2xs"
+                          : "text-stone-500 hover:text-stone-800"
                       }`}
                     >
                       富文本
                     </button>
                     <button
+                      type="button"
                       onClick={() => setViewMode("text")}
-                      className={`cursor-pointer rounded px-2 py-0.5 ${
-                        viewMode === "text" ? "bg-zinc-900 text-white" : "text-zinc-500"
+                      className={`cursor-pointer rounded-md px-2 py-0.5 transition-colors ${
+                        viewMode === "text"
+                          ? "bg-white font-medium text-[#1C1917] shadow-2xs"
+                          : "text-stone-500 hover:text-stone-800"
                       }`}
                     >
                       纯文本
@@ -236,11 +298,19 @@ export function EmailDrawer({
 
               <div className="mt-5">
                 {loading ? (
-                  <div className="py-12 text-center text-sm text-zinc-400">正在加载原文...</div>
+                  <div className="space-y-3 py-4" aria-busy="true" aria-label="正在加载原文">
+                    <div className="h-4 w-5/6 animate-pulse rounded bg-stone-200/70" />
+                    <div className="h-4 w-full animate-pulse rounded bg-stone-200/60" />
+                    <div className="h-4 w-4/5 animate-pulse rounded bg-stone-200/60" />
+                    <div className="h-4 w-2/3 animate-pulse rounded bg-stone-200/50" />
+                  </div>
                 ) : hasHtml && viewMode === "html" ? (
-                  <div className="email-html-body" dangerouslySetInnerHTML={{ __html: safeHtml }} />
+                  <div
+                    className="email-html-body"
+                    dangerouslySetInnerHTML={{ __html: safeHtml }}
+                  />
                 ) : (
-                  <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-zinc-800">
+                  <pre className="max-w-[68ch] whitespace-pre-wrap font-sans text-[14.5px] leading-[1.78] text-stone-800">
                     {email.body_text || email.snippet || "(邮件正文为空)"}
                   </pre>
                 )}
@@ -248,48 +318,48 @@ export function EmailDrawer({
 
               {/* Earlier messages in the same thread */}
               {sanitizedHistory.length > 0 && (
-                <div className="mt-8 border-t border-zinc-200 pt-5">
+                <div className="mt-8 border-t border-stone-200/80 pt-5">
                   <button
+                    type="button"
                     onClick={() => setHistoryOpen((v) => !v)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100/70"
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/85 bg-[#F5F3EE]/70 px-3.5 py-2.5 text-xs font-medium text-stone-700 transition-colors hover:bg-[#EFECE4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
                   >
                     <span className="flex items-center gap-1.5">
                       {historyOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      <MessagesSquare className="h-3.5 w-3.5 text-zinc-500" />
+                      <MessagesSquare className="h-3.5 w-3.5 text-stone-500" aria-hidden="true" />
                       <span>历史往返邮件（{sanitizedHistory.length} 封更早邮件）</span>
                     </span>
-                    <span className="text-zinc-400">{historyOpen ? "收起" : "展开查看"}</span>
+                    <span className="text-stone-400">{historyOpen ? "收起" : "展开查看"}</span>
                   </button>
                   {historyOpen && (
-                    <div className="mt-3 space-y-3">
+                    <div className="mt-3 divide-y divide-stone-200/70 overflow-hidden rounded-xl border border-stone-200/85 bg-white">
                       {sanitizedHistory.map((h) => {
                         const itemHasHtml = Boolean(h.safeHtml.trim());
                         return (
-                          <div
-                            key={h.id}
-                            className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-                              <span className="font-medium text-zinc-800">
+                          <div key={h.id} className="p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+                              <span className="font-medium text-stone-800">
                                 {h.sender_name || h.sender_email}
                               </span>
-                              <span>{new Date(h.received_at).toLocaleString("zh-CN")}</span>
+                              <span className="tabular-nums text-stone-400">
+                                {new Date(h.received_at).toLocaleString("zh-CN")}
+                              </span>
                             </div>
-                            <div className="mt-1 border-b border-zinc-100 pb-2 text-xs font-medium text-zinc-700">
+                            <div className="mt-1 pb-2 text-xs font-medium text-stone-600">
                               {h.subject}
                             </div>
-                            <div className="mt-3">
+                            <div className="mt-2">
                               {itemHasHtml && viewMode === "html" ? (
                                 <div
                                   className="email-html-body overflow-x-auto"
                                   dangerouslySetInnerHTML={{ __html: h.safeHtml }}
                                 />
                               ) : (
-                                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-600">
+                                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-stone-600">
                                   {h.body_text || h.snippet || "(邮件正文为空)"}
                                 </pre>
                               )}
@@ -304,26 +374,32 @@ export function EmailDrawer({
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between border-t border-zinc-200 bg-zinc-50/70 px-6 py-3.5">
-              <span className="text-xs text-zinc-400">仅本地状态标记，绝不修改原邮箱</span>
+            <div className="flex items-center justify-between border-t border-stone-200/80 bg-[#F8F6F1] px-6 py-3">
+              <span className="text-[11.5px] text-stone-400">
+                <span className="hidden sm:inline">j/k 切换 · e 已处理 · s 收藏 · </span>
+                仅本地标记，不改动原邮箱
+              </span>
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
                   onClick={() => onToggleStarred(email)}
                   className={
                     email.is_starred
-                      ? "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                      ? "border-[#E9CFA8] bg-[#FDF6EC] text-[#9A560A] hover:bg-[#FAECD8]"
                       : ""
                   }
                 >
-                  <Star className={`h-3.5 w-3.5 ${email.is_starred ? "fill-amber-400" : ""}`} />
+                  <Star
+                    className={`h-3.5 w-3.5 ${email.is_starred ? "fill-[#C47B1B] text-[#C47B1B]" : ""}`}
+                    aria-hidden="true"
+                  />
                   {email.is_starred ? "已收藏" : "收藏"}
                 </Button>
                 <Button
                   variant={email.is_handled ? "success" : "default"}
                   onClick={() => onToggleHandled(email)}
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   {email.is_handled ? "已处理（点击撤销）" : "标记已处理"}
                 </Button>
               </div>

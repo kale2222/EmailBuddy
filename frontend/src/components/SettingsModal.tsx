@@ -229,7 +229,7 @@ export function SettingsModal({
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogContent>
-        <div className="border-b border-zinc-200 px-6 py-4">
+        <div className="border-b border-stone-200/90 px-6 py-4">
           <DialogTitle>EmailBuddy 设置</DialogTitle>
           <DialogDescription className="sr-only">管理 IMAP 邮箱账户、同步策略与 AI 模型配置</DialogDescription>
         </div>
@@ -266,21 +266,21 @@ export function SettingsModal({
 
               {accounts.length > 0 && (
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-zinc-500">已连接邮箱 ({accounts.length})</div>
+                  <div className="text-xs font-medium text-stone-500">已连接邮箱 ({accounts.length})</div>
                   {accounts.map((acc) => (
                     <div
                       key={acc.id}
-                      className="flex items-center justify-between rounded-xl border border-zinc-200 px-3.5 py-2.5"
+                      className="flex items-center justify-between rounded-xl border border-stone-200/90 px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium text-zinc-900">
+                        <div className="flex items-center gap-2 text-sm font-medium text-[#1C1917]">
                           <span>{acc.name}</span>
                           <Badge variant="outline">
                             {acc.provider_type === "gmail_oauth" ? "Gmail OAuth2" : "IMAP"}
                           </Badge>
                           <Badge variant="secondary">{acc.email_count ?? 0} 封</Badge>
                         </div>
-                        <div className="truncate text-xs text-zinc-500">
+                        <div className="truncate text-xs text-stone-500">
                           {acc.email} · {acc.imap_host}:{acc.imap_port}
                         </div>
                       </div>
@@ -308,8 +308,8 @@ export function SettingsModal({
                 </div>
               )}
 
-              <form onSubmit={handleAddAccount} className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
-                <div className="text-sm font-semibold text-zinc-900">添加新邮箱（严格只读）</div>
+              <form onSubmit={handleAddAccount} className="space-y-3 rounded-xl border border-stone-200/90 bg-[#F5F3EE]/60 p-4">
+                <div className="text-sm font-semibold text-[#1C1917]">添加新邮箱（严格只读）</div>
 
                 <div className="flex flex-wrap gap-1.5">
                   {presets.map((p) => (
@@ -325,9 +325,9 @@ export function SettingsModal({
                 </div>
 
                 {activePresetObj && (
-                  <div className="rounded-lg border border-zinc-200/80 bg-white p-3 text-xs">
+                  <div className="rounded-lg border border-stone-200/90/80 bg-white p-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-zinc-800">{activePresetObj.hint}</span>
+                      <span className="font-medium text-stone-800">{activePresetObj.hint}</span>
                       {activePresetObj.portal_url && (
                         <a
                           href={activePresetObj.portal_url}
@@ -341,14 +341,14 @@ export function SettingsModal({
                       )}
                     </div>
                     {activePresetObj.steps && activePresetObj.steps.length > 0 && (
-                      <ol className="mt-2 list-inside list-decimal space-y-1 text-zinc-600">
+                      <ol className="mt-2 list-inside list-decimal space-y-1 text-stone-600">
                         {activePresetObj.steps.map((step, idx) => (
                           <li key={idx}>{step}</li>
                         ))}
                       </ol>
                     )}
                     {activePresetObj.troubleshoot && (
-                      <p className="mt-2 text-[11px] text-zinc-400">
+                      <p className="mt-2 text-[11px] text-stone-400">
                         排查提示：{activePresetObj.troubleshoot}
                       </p>
                     )}
@@ -357,49 +357,49 @@ export function SettingsModal({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">邮箱显示名</label>
+                    <label className="mb-1 block text-xs font-medium text-stone-600">邮箱显示名</label>
                     <input
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="例如：南科大邮箱 / 深理工邮箱"
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                      className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">邮箱地址</label>
+                    <label className="mb-1 block text-xs font-medium text-stone-600">邮箱地址</label>
                     <input
                       required
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@mail.sustech.edu.cn"
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                      className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">IMAP 服务器地址</label>
+                    <label className="mb-1 block text-xs font-medium text-stone-600">IMAP 服务器地址</label>
                     <input
                       required
                       value={imapHost}
                       onChange={(e) => setImapHost(e.target.value)}
                       placeholder="imap.exmail.qq.com"
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                      className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-600">端口</label>
+                      <label className="mb-1 block text-xs font-medium text-stone-600">端口</label>
                       <input
                         required
                         type="number"
                         value={imapPort}
                         onChange={(e) => setImapPort(Number(e.target.value))}
-                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                        className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                       />
                     </div>
                     <div className="flex items-end pb-2">
-                      <label className="flex items-center gap-2 text-xs text-zinc-700">
+                      <label className="flex items-center gap-2 text-xs text-stone-700">
                         <input
                           type="checkbox"
                           checked={useSsl}
@@ -412,7 +412,7 @@ export function SettingsModal({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-stone-600">
                     IMAP 授权码 / 客户端专用密码（本地加密保存）
                   </label>
                   <input
@@ -421,7 +421,7 @@ export function SettingsModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="输入授权码"
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   />
                 </div>
 
@@ -441,14 +441,14 @@ export function SettingsModal({
               </form>
 
               {/* Official Gmail OAuth2 Read-Only Connect */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-4">
+              <div className="rounded-xl border border-stone-200/90 bg-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
                       <span>官方 Gmail OAuth2 授权登录（只读）</span>
                       {gmailCfg?.configured && <Badge variant="success">凭据已配置</Badge>}
                     </div>
-                    <p className="mt-0.5 text-xs text-zinc-500">
+                    <p className="mt-0.5 text-xs text-stone-500">
                       仅申请 <code>gmail.readonly</code> 只读权限，走 HTTPS API（支持系统代理），也可直接用上方「Gmail 应用专用密码」1 分钟免配置接入。
                     </p>
                   </div>
@@ -462,9 +462,9 @@ export function SettingsModal({
                 </div>
 
                 {gmailOAuthOpen && (
-                  <div className="mt-3.5 space-y-3 border-t border-zinc-100 pt-3.5">
-                    <div className="rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600">
-                      <div className="font-medium text-zinc-800">一次性 Google Cloud OAuth 凭据指引：</div>
+                  <div className="mt-3.5 space-y-3 border-t border-stone-100 pt-3.5">
+                    <div className="rounded-lg bg-[#F5F3EE]/65 p-3 text-xs text-stone-600">
+                      <div className="font-medium text-stone-800">一次性 Google Cloud OAuth 凭据指引：</div>
                       <ol className="mt-1.5 list-inside list-decimal space-y-1">
                         <li>
                           打开{" "}
@@ -480,7 +480,7 @@ export function SettingsModal({
                         </li>
                         <li>
                           在「已获授权的重定向 URI」中填入：
-                          <code className="ml-1 rounded bg-white px-1.5 py-0.5 text-[11px] text-zinc-800 ring-1 ring-zinc-200">
+                          <code className="ml-1 rounded bg-white px-1.5 py-0.5 text-[11px] text-stone-800 ring-1 ring-stone-200/90">
                             {gmailCfg?.redirect_uri || "http://127.0.0.1:8000/api/accounts/gmail/oauth/callback"}
                           </code>
                         </li>
@@ -490,25 +490,25 @@ export function SettingsModal({
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
-                        <label className="mb-1 block text-xs font-medium text-zinc-600">邮箱显示名</label>
+                        <label className="mb-1 block text-xs font-medium text-stone-600">邮箱显示名</label>
                         <input
                           value={gmailAccountName}
                           onChange={(e) => setGmailAccountName(e.target.value)}
                           placeholder="我的 Gmail"
-                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                          className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-medium text-zinc-600">OAuth Client ID</label>
+                        <label className="mb-1 block text-xs font-medium text-stone-600">OAuth Client ID</label>
                         <input
                           value={gmailClientId}
                           onChange={(e) => setGmailClientId(e.target.value)}
                           placeholder="xxxx.apps.googleusercontent.com"
-                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                          className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 flex items-center justify-between text-xs font-medium text-zinc-600">
+                        <label className="mb-1 flex items-center justify-between text-xs font-medium text-stone-600">
                           <span>Client Secret</span>
                           {gmailCfg?.has_client_secret && (
                             <span className="text-[11px] text-emerald-600">已加密保存</span>
@@ -519,7 +519,7 @@ export function SettingsModal({
                           value={gmailClientSecret}
                           onChange={(e) => setGmailClientSecret(e.target.value)}
                           placeholder={gmailCfg?.has_client_secret ? "••••••（留空保持不变）" : "GOCSPX-..."}
-                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                          className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                         />
                       </div>
                     </div>
@@ -597,7 +597,7 @@ export function SettingsModal({
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-600">
+                <label className="mb-1 block text-xs font-medium text-stone-600">
                   API Base URL（支持 DeepSeek / 通义千问 / OpenAI / 本地 Ollama）
                 </label>
                 <input
@@ -605,13 +605,13 @@ export function SettingsModal({
                   value={aiBaseUrl}
                   onChange={(e) => setAiBaseUrl(e.target.value)}
                   placeholder="https://api.deepseek.com/v1"
-                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                  className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 flex items-center justify-between text-xs font-medium text-zinc-600">
+                  <label className="mb-1 flex items-center justify-between text-xs font-medium text-stone-600">
                     <span>API Key（本地加密存储）</span>
                     {settings?.has_api_key && (
                       <Badge variant="success">
@@ -629,17 +629,17 @@ export function SettingsModal({
                         ? "••••••••••••••••（留空则保持当前 Key）"
                         : "sk-...（本地 Ollama 可留空）"
                     }
-                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">模型名称</label>
+                  <label className="mb-1 block text-xs font-medium text-stone-600">模型名称</label>
                   <input
                     required
                     value={aiModel}
                     onChange={(e) => setAiModel(e.target.value)}
                     placeholder="deepseek-chat"
-                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   />
                 </div>
               </div>
@@ -647,13 +647,13 @@ export function SettingsModal({
               {/* Sync window & periodic polling */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-stone-600">
                     同步拉取窗口（调大时自动回溯补拉）
                   </label>
                   <select
                     value={syncDays}
                     onChange={(e) => setSyncDays(Number(e.target.value))}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   >
                     <option value={7}>最近 7 天（推荐）</option>
                     <option value={14}>最近 14 天</option>
@@ -661,13 +661,13 @@ export function SettingsModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-stone-600">
                     打开自动增量 / 后台轮询间隔
                   </label>
                   <select
                     value={autoSyncMin}
                     onChange={(e) => setAutoSyncMin(Number(e.target.value))}
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="w-full rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   >
                     <option value={0}>关闭自动同步（仅手动）</option>
                     <option value={15}>每 15 分钟（推荐）</option>
@@ -677,8 +677,8 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5">
-                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-700">
+              <div className="rounded-xl border border-stone-200/90 bg-[#F5F3EE]/65/60 px-3.5 py-2.5">
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-700">
                   <input
                     type="checkbox"
                     checked={foldLectures}
@@ -686,10 +686,10 @@ export function SettingsModal({
                     className="mt-0.5 rounded border-zinc-300"
                   />
                   <div>
-                    <div className="font-medium text-zinc-800">
+                    <div className="font-medium text-stone-800">
                       默认折叠「学术讲座」（展开时计算机 / AI 行业相关排在最前）
                     </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500">
+                    <div className="mt-0.5 text-[11px] text-stone-500">
                       开启后，「活动与机会」优先展示学生活动、竞赛与实习机会；各院系学术讲座统一收纳进折叠抽屉，也不会塞进顶部简报。
                     </div>
                   </div>
@@ -698,7 +698,7 @@ export function SettingsModal({
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-600">
+                  <label className="text-xs font-medium text-stone-600">
                     我的自然语言关注偏好（直接决定 AI 如何四分类）
                   </label>
                   <div className="flex items-center gap-2">
@@ -722,7 +722,7 @@ export function SettingsModal({
                   rows={4}
                   value={preference}
                   onChange={(e) => setPreference(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs leading-relaxed outline-none focus:border-zinc-900"
+                  className="w-full rounded-lg border border-stone-200/90 px-3 py-2 text-xs leading-relaxed focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                 />
               </div>
 
@@ -769,35 +769,35 @@ export function SettingsModal({
               {/* Cost & Token Savings Summary */}
               {triageStats && (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
-                    <div className="text-[11px] text-zinc-500">已分析邮件</div>
-                    <div className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900">
+                  <div className="rounded-xl border border-stone-200/90 bg-[#F5F3EE]/70 p-3">
+                    <div className="text-[11px] text-stone-500">已分析邮件</div>
+                    <div className="mt-0.5 text-lg font-semibold tabular-nums text-[#1C1917]">
                       {triageStats.total_analyzed}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
-                    <div className="text-[11px] text-zinc-500">0 Token 规则拦截</div>
+                  <div className="rounded-xl border border-stone-200/90 bg-[#F5F3EE]/70 p-3">
+                    <div className="text-[11px] text-stone-500">0 Token 规则拦截</div>
                     <div className="mt-0.5 text-lg font-semibold tabular-nums text-emerald-700">
                       {triageStats.rule_intercepted_count} 封
-                      <span className="ml-1 text-xs font-normal text-zinc-500">
+                      <span className="ml-1 text-xs font-normal text-stone-500">
                         ({triageStats.interception_rate_pct}%)
                       </span>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
-                    <div className="text-[11px] text-zinc-500">累计消耗 / 省下 Token</div>
-                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                  <div className="rounded-xl border border-stone-200/90 bg-[#F5F3EE]/70 p-3">
+                    <div className="text-[11px] text-stone-500">累计消耗 / 省下 Token</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-[#1C1917]">
                       {(triageStats.total_llm_tokens / 1000).toFixed(1)}k
                       <span className="ml-1 text-xs font-medium text-emerald-600">
                         / 省 {(triageStats.estimated_saved_tokens / 1000).toFixed(1)}k
                       </span>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
-                    <div className="text-[11px] text-zinc-500">估算花费（参考）</div>
-                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900">
+                  <div className="rounded-xl border border-stone-200/90 bg-[#F5F3EE]/70 p-3">
+                    <div className="text-[11px] text-stone-500">估算花费（参考）</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-[#1C1917]">
                       ¥{triageStats.estimated_cost_rmb.toFixed(3)}
-                      <span className="ml-1 text-xs font-normal text-zinc-500">
+                      <span className="ml-1 text-xs font-normal text-stone-500">
                         (均 {triageStats.avg_tokens_per_llm_email} tok/封)
                       </span>
                     </div>
@@ -823,10 +823,10 @@ export function SettingsModal({
                     }
                   );
                 }}
-                className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4"
+                className="space-y-3 rounded-xl border border-stone-200/90 bg-[#F5F3EE]/60 p-4"
               >
-                <div className="text-sm font-semibold text-zinc-900">添加发件人规则（0 Token 即时生效）</div>
-                <p className="text-xs text-zinc-500">
+                <div className="text-sm font-semibold text-[#1C1917]">添加发件人规则（0 Token 即时生效）</div>
+                <p className="text-xs text-stone-500">
                   输入完整邮箱（如 <code>advisor@sustech.edu.cn</code>）或域名后缀（如 <code>@promo.com</code>）。系统内置验证码自动拦截，且绝不误杀 <code>.edu.cn</code> 高校通知。
                 </p>
 
@@ -840,7 +840,7 @@ export function SettingsModal({
                   <select
                     value={ruleType}
                     onChange={(e) => setRuleType(e.target.value as RuleType)}
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   >
                     <option value="vip">VIP 发件人（直进待办）</option>
                     <option value="block">屏蔽发件人（直进噪音）</option>
@@ -850,13 +850,13 @@ export function SettingsModal({
                     value={ruleValue}
                     onChange={(e) => setRuleValue(e.target.value)}
                     placeholder="邮箱地址或 @域名"
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   />
                   <input
                     value={ruleNote}
                     onChange={(e) => setRuleNote(e.target.value)}
                     placeholder="备注（如：导师 / 广告）"
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-900"
+                    className="rounded-lg border border-stone-200/90 bg-white px-3 py-2 text-xs focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
                   />
                 </div>
                 <div className="flex justify-end">
@@ -868,23 +868,23 @@ export function SettingsModal({
 
               {/* Existing Rules */}
               <div className="space-y-2">
-                <div className="text-xs font-medium text-zinc-500">已配置名单 ({rules.length})</div>
+                <div className="text-xs font-medium text-stone-500">已配置名单 ({rules.length})</div>
                 {rules.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-zinc-200 py-6 text-center text-xs text-zinc-400">
+                  <div className="rounded-xl border border-dashed border-stone-200/90 py-6 text-center text-xs text-stone-400">
                     暂无自定义 VIP 或屏蔽规则（也可以在任意邮件原文抽屉中一键添加）
                   </div>
                 ) : (
                   rules.map((r) => (
                     <div
                       key={r.id}
-                      className="flex items-center justify-between rounded-xl border border-zinc-200 px-3.5 py-2"
+                      className="flex items-center justify-between rounded-xl border border-stone-200/90 px-3.5 py-2"
                     >
                       <div className="flex items-center gap-2 text-xs">
                         <Badge variant={r.rule_type === "vip" ? "success" : "secondary"}>
                           {r.rule_type === "vip" ? "VIP" : "屏蔽"}
                         </Badge>
-                        <span className="font-medium text-zinc-900">{r.match_value}</span>
-                        {r.note && <span className="text-zinc-400">· {r.note}</span>}
+                        <span className="font-medium text-[#1C1917]">{r.match_value}</span>
+                        {r.note && <span className="text-stone-400">· {r.note}</span>}
                       </div>
                       <Button
                         variant="destructive"
@@ -900,10 +900,10 @@ export function SettingsModal({
               </div>
 
               {/* Config & Rules Backup (no plaintext secrets) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200/90 bg-[#F5F3EE]/60 p-4">
                 <div>
-                  <div className="text-xs font-semibold text-zinc-900">配置与规则备份（不含任何密码或 Key）</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-500">
+                  <div className="text-xs font-semibold text-[#1C1917]">配置与规则备份（不含任何密码或 Key）</div>
+                  <div className="mt-0.5 text-[11px] text-stone-500">
                     导出或恢复你的关注偏好、同步策略与 VIP/屏蔽名单，换电脑也能秒恢复。
                   </div>
                 </div>

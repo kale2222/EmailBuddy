@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, ChevronDown, ChevronRight, MailPlus, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  ChevronDown,
+  ChevronRight,
+  MailPlus,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
 import { api } from "./api/client";
 import { BriefingCard } from "./components/BriefingCard";
 import { EmailCard } from "./components/EmailCard";
 import { EmailDrawer } from "./components/EmailDrawer";
+import { EmailBuddyMark } from "./components/ProviderIcon";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar, type ViewFilter } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
@@ -28,9 +38,24 @@ import {
 } from "./utils/timeStatus";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string; dot: string }> = [
-  { key: "action_required", title: "待办与截止", subtitle: "未处理优先，已处理自动沉底", dot: "bg-red-500" },
-  { key: "event_opportunity", title: "活动与机会", subtitle: "学生活动与竞赛优先，学术讲座单独收纳", dot: "bg-violet-500" },
-  { key: "fyi", title: "值得了解", subtitle: "课程资料、校园通知与个人互动", dot: "bg-sky-500" },
+  {
+    key: "action_required",
+    title: "待办与截止",
+    subtitle: "未处理优先，已处理自动沉底",
+    dot: "bg-[#C43B2B]",
+  },
+  {
+    key: "event_opportunity",
+    title: "活动与机会",
+    subtitle: "学生活动与竞赛优先，学术讲座折叠收纳",
+    dot: "bg-[#C47B1B]",
+  },
+  {
+    key: "fyi",
+    title: "值得了解",
+    subtitle: "课程资料、常规通知与个人互动",
+    dot: "bg-[#3B6E8C]",
+  },
 ];
 
 const TIME_WINDOWS: Array<{ value: TimeWindow; label: string }> = [
@@ -62,6 +87,7 @@ export default function App() {
   const lastVisibilitySyncRef = useRef<number>(Date.now());
 
   const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
+  const [focusedEmailId, setFocusedEmailId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"accounts" | "ai" | "rules">("accounts");
 
@@ -86,7 +112,7 @@ export default function App() {
     const connected = params.get("gmail_connected");
     const oauthErr = params.get("gmail_error");
     if (connected) {
-      setBanner(`Gmail（${connected}）已通过 OAuth2 只读授权接入，正在后台同步近 7 天邮件 ✓`);
+      setBanner(`Gmail（${connected}）已通过 OAuth2 只读授权接入，正在后台同步近 7 天邮件`);
       window.history.replaceState({}, "", window.location.pathname);
     } else if (oauthErr) {
       setBanner(oauthErr);
@@ -130,31 +156,6 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [accounts.length, isRunning, settings?.sync_days, startSync]);
 
-  // Keyboard shortcuts: "/" focuses search, "r" triggers sync, "Esc" clears search
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        target?.isContentEditable;
-
-      if (e.key === "/" && !isTyping && !settingsOpen) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === "r" && !isTyping && !settingsOpen && !isRunning && accounts.length > 0) {
-        e.preventDefault();
-        startSync({ account_id: selectedAccountId, days: settings?.sync_days || 7 });
-      } else if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
-        setSearchQuery("");
-        searchInputRef.current?.blur();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen, isRunning, accounts.length, selectedAccountId, settings?.sync_days, startSync]);
-
   // Tab title badge for unhandled urgent action_required items
   const unhandledUrgentCount = useMemo(
     () => emails.filter((e) => e.analysis?.category === "action_required" && !e.is_handled).length,
@@ -162,9 +163,7 @@ export default function App() {
   );
   useEffect(() => {
     document.title =
-      unhandledUrgentCount > 0
-        ? `(${unhandledUrgentCount}) EmailBuddy — 多邮箱 AI 伙伴`
-        : "EmailBuddy — 多邮箱 AI 伙伴";
+      unhandledUrgentCount > 0 ? `(${unhandledUrgentCount}) EmailBuddy` : "EmailBuddy";
   }, [unhandledUrgentCount]);
 
   // Deduplicated Mac/Browser desktop notification for newly arrived urgent action_required emails
@@ -211,6 +210,7 @@ export default function App() {
   );
 
   const unanalyzedEmails = useMemo(() => emails.filter((e) => !e.analysis), [emails]);
+  const foldLectures = settings?.fold_lectures ?? true;
 
   const visibleFiltered = useMemo(() => {
     if (activeView === "starred") return sortEmailsByTimeliness(emails.filter((e) => e.is_starred));
@@ -219,6 +219,167 @@ export default function App() {
     }
     return emails;
   }, [emails, activeView]);
+
+  // Flat ordered list of currently visible emails for j/k keyboard navigation
+  const navigableEmails = useMemo<EmailItem[]>(() => {
+    if (activeView === "all") {
+      const list: EmailItem[] = [];
+      for (const sec of SECTION_META) {
+        const raw = emails.filter((e) => e.analysis?.category === sec.key);
+        if (sec.key === "event_opportunity") {
+          const activeAll = raw.filter(
+            (e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired"
+          );
+          list.push(...sortEventsByRelevance(activeAll.filter((e) => !isAcademicLecture(e))));
+          if (!foldLectures || lecturesExpanded) {
+            list.push(...sortLecturesCsFirst(activeAll.filter((e) => isAcademicLecture(e))));
+          }
+          if (expiredEventsExpanded) {
+            list.push(
+              ...sortEmailsByTimeliness(
+                raw.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+              )
+            );
+          }
+        } else {
+          list.push(...sortEmailsByTimeliness(raw));
+        }
+      }
+      list.push(...unanalyzedEmails);
+      if (noiseExpanded) {
+        list.push(...emails.filter((e) => e.analysis?.category === "noise"));
+      }
+      return list;
+    }
+    if (activeView === "event_opportunity") {
+      const raw = emails.filter((e) => e.analysis?.category === "event_opportunity");
+      const activeAll = raw.filter(
+        (e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired"
+      );
+      const list = [...sortEventsByRelevance(activeAll.filter((e) => !isAcademicLecture(e)))];
+      if (!foldLectures || lecturesExpanded) {
+        list.push(...sortLecturesCsFirst(activeAll.filter((e) => isAcademicLecture(e))));
+      }
+      if (expiredEventsExpanded) {
+        list.push(
+          ...sortEmailsByTimeliness(
+            raw.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
+          )
+        );
+      }
+      return list;
+    }
+    return visibleFiltered;
+  }, [
+    activeView,
+    emails,
+    foldLectures,
+    lecturesExpanded,
+    expiredEventsExpanded,
+    noiseExpanded,
+    unanalyzedEmails,
+    visibleFiltered,
+  ]);
+
+  function openEmail(item: EmailItem) {
+    setFocusedEmailId(item.id);
+    setSelectedEmailId(item.id);
+  }
+
+  function handleToggleHandled(item: EmailItem) {
+    updateState.mutate({ id: item.id, is_handled: !item.is_handled });
+  }
+
+  function handleToggleStarred(item: EmailItem) {
+    updateState.mutate({ id: item.id, is_starred: !item.is_starred });
+  }
+
+  // Keyboard shortcuts: "/" search, "r" sync, "j"/"k" navigate, "Enter" open, "e" handled, "s" star, "Esc" dismiss
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if (e.key === "Escape") {
+        if (document.activeElement === searchInputRef.current) {
+          setSearchQuery("");
+          searchInputRef.current?.blur();
+        }
+        return;
+      }
+
+      if (isTyping || settingsOpen) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === "r" && !isRunning && accounts.length > 0) {
+        e.preventDefault();
+        startSync({ account_id: selectedAccountId, days: settings?.sync_days || 7 });
+        return;
+      }
+
+      if ((e.key === "j" || e.key === "k") && navigableEmails.length > 0) {
+        e.preventDefault();
+        const anchorId = selectedEmailId ?? focusedEmailId;
+        const idx = navigableEmails.findIndex((item) => item.id === anchorId);
+        const nextIdx =
+          e.key === "j"
+            ? idx < 0
+              ? 0
+              : Math.min(navigableEmails.length - 1, idx + 1)
+            : idx < 0
+              ? navigableEmails.length - 1
+              : Math.max(0, idx - 1);
+        const nextEmail = navigableEmails[nextIdx];
+        if (!nextEmail) return;
+        setFocusedEmailId(nextEmail.id);
+        if (selectedEmailId !== null) {
+          setSelectedEmailId(nextEmail.id);
+        }
+        const el = document.querySelector(`[data-email-id="${nextEmail.id}"]`);
+        el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        return;
+      }
+
+      const activeId = selectedEmailId ?? focusedEmailId;
+      const activeEmail = navigableEmails.find((item) => item.id === activeId);
+      if (!activeEmail) return;
+
+      if (e.key === "Enter" && selectedEmailId === null) {
+        e.preventDefault();
+        setSelectedEmailId(activeEmail.id);
+      } else if (e.key === "e") {
+        e.preventDefault();
+        updateState.mutate({ id: activeEmail.id, is_handled: !activeEmail.is_handled });
+      } else if (e.key === "s") {
+        e.preventDefault();
+        updateState.mutate({ id: activeEmail.id, is_starred: !activeEmail.is_starred });
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    settingsOpen,
+    isRunning,
+    accounts.length,
+    selectedAccountId,
+    settings?.sync_days,
+    startSync,
+    navigableEmails,
+    selectedEmailId,
+    focusedEmailId,
+    updateState,
+  ]);
 
   const viewTitle =
     activeView === "all"
@@ -247,31 +408,41 @@ export default function App() {
     );
   }
 
-  function handleToggleHandled(item: EmailItem) {
-    updateState.mutate({ id: item.id, is_handled: !item.is_handled });
-  }
-
-  function handleToggleStarred(item: EmailItem) {
-    updateState.mutate({ id: item.id, is_starred: !item.is_starred });
-  }
-
   function handleCorrectCategory(item: EmailItem, category: EmailCategory) {
     correctCategory.mutate(
       { id: item.id, category },
       {
         onSuccess: (res) => {
           setBanner(
-            `已纠偏至「${CATEGORY_ZH[category]}」${res.feedback_id ? "，并自动记入 Badcase 评测日志" : ""}`
+            `已移至「${CATEGORY_ZH[category]}」${res.feedback_id ? "，并记入纠偏评测日志" : ""}`
           );
         },
       }
     );
   }
 
-  const foldLectures = settings?.fold_lectures ?? true;
+  function renderEmailListGroup(list: EmailItem[]) {
+    return (
+      <div className="divide-y divide-stone-200/65 overflow-hidden rounded-xl border border-stone-200/85 bg-white">
+        {list.map((e) => (
+          <EmailCard
+            key={e.id}
+            email={e}
+            selected={(selectedEmailId ?? focusedEmailId) === e.id}
+            onOpen={openEmail}
+            onToggleHandled={handleToggleHandled}
+            onToggleStarred={handleToggleStarred}
+            onCorrectCategory={handleCorrectCategory}
+          />
+        ))}
+      </div>
+    );
+  }
 
   function renderEventOpportunityContent(rawList: EmailItem[]) {
-    const activeAll = rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired");
+    const activeAll = rawList.filter(
+      (e) => getTimeStatus(e.analysis?.event_end_at).kind !== "expired"
+    );
     const expiredEvents = sortEmailsByTimeliness(
       rawList.filter((e) => getTimeStatus(e.analysis?.event_end_at).kind === "expired")
     );
@@ -282,20 +453,9 @@ export default function App() {
     return (
       <>
         {activeActivities.length > 0 ? (
-          <div className="space-y-2">
-            {activeActivities.map((e) => (
-              <EmailCard
-                key={e.id}
-                email={e}
-                onOpen={(item) => setSelectedEmailId(item.id)}
-                onToggleHandled={handleToggleHandled}
-                onToggleStarred={handleToggleStarred}
-                onCorrectCategory={handleCorrectCategory}
-              />
-            ))}
-          </div>
+          renderEmailListGroup(activeActivities)
         ) : (
-          <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
+          <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-5 text-center text-xs text-stone-400">
             当前时间范围内暂无进行中的学生活动 / 竞赛 / 实习机会
           </div>
         )}
@@ -305,56 +465,38 @@ export default function App() {
             {foldLectures ? (
               <>
                 <button
+                  type="button"
                   onClick={() => setLecturesExpanded((v) => !v)}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-violet-200/90 bg-violet-50/40 px-3.5 py-2 text-xs text-zinc-600 transition hover:bg-violet-50/80"
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-[#F8F6F1] px-4 py-2.5 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
                 >
                   <span className="flex flex-wrap items-center gap-1.5">
                     {lecturesExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-violet-600" />
+                      <ChevronDown className="h-3.5 w-3.5 text-[#C47B1B]" aria-hidden="true" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-violet-600" />
+                      <ChevronRight className="h-3.5 w-3.5 text-[#C47B1B]" aria-hidden="true" />
                     )}
-                    <span className="font-medium text-zinc-800">
+                    <span className="font-medium text-[#1C1917]">
                       学术讲座（{activeLectures.length} 场）
                     </span>
-                    <span className="text-zinc-500">
-                      · {csLectureCount > 0 ? `含 ${csLectureCount} 场计算机/AI 相关，已排最前` : "计算机/AI 相关优先"}
+                    <span className="text-stone-500">
+                      ·{" "}
+                      {csLectureCount > 0
+                        ? `含 ${csLectureCount} 场计算机 / AI 相关，已排最前`
+                        : "计算机 / AI 相关优先"}
                     </span>
                   </span>
-                  <span className="shrink-0 text-zinc-400">
+                  <span className="shrink-0 text-stone-400">
                     {lecturesExpanded ? "收起" : "展开查看"}
                   </span>
                 </button>
-                {lecturesExpanded && (
-                  <div className="mt-2 space-y-2">
-                    {activeLectures.map((e) => (
-                      <EmailCard
-                        key={e.id}
-                        email={e}
-                        onOpen={(item) => setSelectedEmailId(item.id)}
-                        onToggleHandled={handleToggleHandled}
-                        onToggleStarred={handleToggleStarred}
-                        onCorrectCategory={handleCorrectCategory}
-                      />
-                    ))}
-                  </div>
-                )}
+                {lecturesExpanded && <div className="mt-2">{renderEmailListGroup(activeLectures)}</div>}
               </>
             ) : (
-              <div className="mt-3 space-y-2">
-                <div className="flex items-center justify-between px-1 text-[11.5px] text-zinc-400">
-                  <span>学术讲座（{activeLectures.length} 场 · 计算机/AI 相关优先）</span>
+              <div className="mt-3">
+                <div className="mb-1.5 px-1 text-[11.5px] text-stone-400">
+                  学术讲座（{activeLectures.length} 场 · 计算机 / AI 相关优先）
                 </div>
-                {activeLectures.map((e) => (
-                  <EmailCard
-                    key={e.id}
-                    email={e}
-                    onOpen={(item) => setSelectedEmailId(item.id)}
-                    onToggleHandled={handleToggleHandled}
-                    onToggleStarred={handleToggleStarred}
-                    onCorrectCategory={handleCorrectCategory}
-                  />
-                ))}
+                {renderEmailListGroup(activeLectures)}
               </div>
             )}
           </div>
@@ -363,32 +505,22 @@ export default function App() {
         {expiredEvents.length > 0 && (
           <div className="mt-2.5">
             <button
+              type="button"
               onClick={() => setExpiredEventsExpanded((v) => !v)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-dashed border-zinc-200/90 bg-zinc-50/60 px-3.5 py-2 text-xs text-zinc-500 transition hover:bg-zinc-100/70"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-stone-200/90 bg-transparent px-4 py-2 text-xs text-stone-500 transition-colors hover:bg-[#F5F3EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
             >
               <span className="flex items-center gap-1.5">
                 {expiredEventsExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span>已结束活动与讲座（{expiredEvents.length} 封）</span>
               </span>
-              <span className="text-zinc-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
+              <span className="text-stone-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
             </button>
             {expiredEventsExpanded && (
-              <div className="mt-2 space-y-2">
-                {expiredEvents.map((e) => (
-                  <EmailCard
-                    key={e.id}
-                    email={e}
-                    onOpen={(item) => setSelectedEmailId(item.id)}
-                    onToggleHandled={handleToggleHandled}
-                    onToggleStarred={handleToggleStarred}
-                    onCorrectCategory={handleCorrectCategory}
-                  />
-                ))}
-              </div>
+              <div className="mt-2">{renderEmailListGroup(expiredEvents)}</div>
             )}
           </div>
         )}
@@ -397,10 +529,11 @@ export default function App() {
   }
 
   const initialLoading = accountsLoading || (emailsLoading && emails.length === 0);
-  const topNotice = banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
+  const topNotice =
+    banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-white">
+    <div className="flex h-screen overflow-hidden bg-[#FCFBF9] text-[#1C1917]">
       <Sidebar
         accounts={accounts}
         activeView={activeView}
@@ -419,27 +552,37 @@ export default function App() {
         onOpenSettings={openSettings}
       />
 
-      <main className="flex flex-1 flex-col overflow-hidden">
+      <main id="main-content" className="flex flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-7 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 bg-[#FCFBF9] px-7 py-3">
           <div className="flex items-center gap-3">
-            <h1 className="text-base font-semibold text-zinc-900">{viewTitle}</h1>
-            <span className="text-xs text-zinc-400">
+            <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1C1917]">
+              {viewTitle}
+            </h1>
+            <span className="text-xs text-stone-400">
               {selectedAccountId
                 ? accounts.find((a) => a.id === selectedAccountId)?.name
-                : `共 ${accounts.length} 个邮箱`}
+                : `${accounts.length} 个邮箱`}
             </span>
 
             {/* Time Window Switcher */}
-            <div className="ml-2 flex rounded-lg border border-zinc-200/80 bg-zinc-50 p-0.5 text-xs">
+            <div
+              role="group"
+              aria-label="时间范围"
+              className="ml-1 flex rounded-lg bg-[#EFECE4]/85 p-0.5 text-xs"
+            >
               {TIME_WINDOWS.map((tw) => {
                 const active = timeWindow === tw.value;
                 return (
                   <button
                     key={tw.label}
+                    type="button"
                     onClick={() => setTimeWindow(tw.value)}
-                    className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition ${
-                      active ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-800"
+                    aria-pressed={active}
+                    className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition-[color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+                      active
+                        ? "bg-white text-[#1C1917] shadow-2xs"
+                        : "text-stone-500 hover:text-[#1C1917]"
                     }`}
                   >
                     {tw.label}
@@ -449,24 +592,33 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {/* Search Input ("/" shortcut) */}
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-stone-400"
+                aria-hidden="true"
+              />
               <input
                 ref={searchInputRef}
+                name="email-search"
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="搜索邮件"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索邮件… (按 /)"
-                className="h-7 w-44 rounded-lg border border-zinc-200 bg-zinc-50/70 pr-7 pl-8 text-xs text-zinc-800 outline-none transition placeholder:text-zinc-400 focus:w-56 focus:border-zinc-900 focus:bg-white"
+                placeholder="搜索邮件… (/)"
+                className="h-7 w-44 rounded-lg border border-stone-200/90 bg-white pr-7 pl-8 text-xs text-[#1C1917] transition-[width,border-color,box-shadow] duration-150 placeholder:text-stone-400 focus:w-56 focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="清空搜索"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-700"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-stone-400 hover:text-[#1C1917]"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -477,24 +629,24 @@ export default function App() {
                 size="sm"
                 onClick={async () => {
                   if (notifPermission === "granted") {
-                    setBanner("待办桌面提醒已开启：收到新的红色「待办与截止」邮件时将提醒一次");
+                    setBanner("待办桌面提醒已开启：仅在收到新的「待办与截止」邮件时提醒一次");
                     return;
                   }
                   const perm = await Notification.requestPermission();
                   setNotifPermission(perm);
                   setBanner(
                     perm === "granted"
-                      ? "已开启桌面提醒 ✓（仅针对新的「待办与截止」邮件，绝不打扰）"
+                      ? "已开启桌面提醒（仅针对新的「待办与截止」邮件，绝不打扰）"
                       : "未授予浏览器通知权限，可在浏览器地址栏左侧重新开启"
                   );
                 }}
-                title="开启/查看待办桌面提醒"
-                className={notifPermission === "granted" ? "text-emerald-700" : "text-zinc-500"}
+                title="开启或查看待办桌面提醒"
+                className={notifPermission === "granted" ? "text-[#1E5643]" : "text-stone-500"}
               >
                 {notifPermission === "granted" ? (
-                  <Bell className="h-3.5 w-3.5" />
+                  <Bell className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
-                  <BellOff className="h-3.5 w-3.5" />
+                  <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span className="hidden lg:inline">
                   {notifPermission === "granted" ? "提醒已开" : "待办提醒"}
@@ -508,30 +660,38 @@ export default function App() {
                 size="sm"
                 onClick={() => startReanalyze({ forceAll: false })}
                 disabled={isRunning}
-                className="border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                className="border-[#E9CFA8] bg-[#FDF6EC] text-[#9A560A] hover:bg-[#FAECD8]"
               >
-                <RotateCcw className="h-3 w-3" />
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 分析未完成 ({unanalyzedEmails.length})
               </Button>
             )}
 
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4]/70">
               <input
                 type="checkbox"
                 checked={hideHandled}
                 onChange={(e) => setHideHandled(e.target.checked)}
-                className="rounded border-zinc-300"
+                className="h-3.5 w-3.5 accent-[#1E5643]"
               />
-              隐藏已处理
+              <span>隐藏已处理</span>
             </label>
           </div>
         </header>
 
         {/* Status Banner */}
         {topNotice && (
-          <div className="flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-7 py-2 text-xs text-zinc-700">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between border-b border-stone-200/80 bg-[#F5F3EE] px-7 py-2 text-xs text-stone-700"
+          >
             <span>{topNotice}</span>
-            <button onClick={() => setBanner(null)} className="cursor-pointer text-zinc-400 hover:text-zinc-700">
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="cursor-pointer text-stone-400 transition-colors hover:text-[#1C1917]"
+            >
               关闭
             </button>
           </div>
@@ -539,21 +699,34 @@ export default function App() {
 
         {/* Content Stream */}
         <div className="flex-1 overflow-y-auto px-7 py-6">
-          <div className="mx-auto max-w-4xl">
+          <div className="mx-auto max-w-[880px]">
             {initialLoading ? (
-              <div className="py-20 text-center text-sm text-zinc-400">加载中...</div>
-            ) : accounts.length === 0 ? (
-              <div className="mx-auto mt-14 max-w-md rounded-2xl border border-zinc-200 bg-zinc-50/60 p-8 text-center">
-                <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-900 text-white">
-                  <Sparkles className="h-5 w-5" />
+              <div className="space-y-4" aria-busy="true" aria-label="正在加载邮件">
+                <div className="h-32 animate-pulse rounded-xl border border-stone-200/70 bg-white" />
+                <div className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200/70 bg-white">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="space-y-2 px-4 py-4">
+                      <div className="h-3 w-40 animate-pulse rounded bg-stone-100" />
+                      <div className="h-4 w-3/4 animate-pulse rounded bg-stone-100" />
+                      <div className="h-3 w-1/2 animate-pulse rounded bg-stone-100/80" />
+                    </div>
+                  ))}
                 </div>
-                <h2 className="text-base font-semibold text-zinc-900">欢迎使用 EmailBuddy</h2>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-                  连接你的高校邮箱（南科大、深理工等）与 QQ 邮箱，以严格只读模式拉取近 7 天邮件，由 AI 自动按行动意图分类并生成可溯源简报。
+              </div>
+            ) : accounts.length === 0 ? (
+              <div className="mx-auto mt-16 max-w-md rounded-2xl border border-stone-200/90 bg-white p-8 text-center">
+                <div className="mx-auto mb-4 flex justify-center">
+                  <EmailBuddyMark className="h-10 w-10" />
+                </div>
+                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#1C1917]">
+                  欢迎使用 EmailBuddy
+                </h2>
+                <p className="mt-2 text-xs leading-relaxed text-stone-500">
+                  本地只读聚合你的多个邮箱（高校邮箱、QQ、企业邮与 Gmail），自动过滤低价值噪音，每天 30 秒掌握真正重要的事。
                 </p>
-                <div className="mt-5 flex justify-center gap-2.5">
-                  <Button onClick={() => openSettings("accounts")}>
-                    <MailPlus className="h-3.5 w-3.5" />
+                <div className="mt-6 flex justify-center gap-2.5">
+                  <Button variant="accent" onClick={() => openSettings("accounts")}>
+                    <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
                     1. 添加邮箱账户
                   </Button>
                   <Button variant="outline" onClick={() => openSettings("ai")}>
@@ -566,26 +739,30 @@ export default function App() {
                 {activeView === "all" && (
                   <BriefingCard
                     accountId={selectedAccountId}
-                    onOpenEmailId={(id) => setSelectedEmailId(id)}
+                    onOpenEmailId={(id) => {
+                      setFocusedEmailId(id);
+                      setSelectedEmailId(id);
+                    }}
                   />
                 )}
 
                 {emails.length === 0 ? (
-                  <div className="mt-6 rounded-2xl border border-dashed border-zinc-200 py-14 text-center">
-                    <p className="text-sm text-zinc-500">
+                  <div className="mt-6 rounded-xl border border-dashed border-stone-200/90 bg-white/60 py-14 text-center">
+                    <p className="text-sm text-stone-500">
                       {timeWindow === 1
                         ? "今天暂无新邮件"
                         : timeWindow === 7
                           ? "近 7 天暂无邮件"
                           : "本地还没有同步邮件"}
                     </p>
-                    <div className="mt-3 flex justify-center gap-2">
+                    <div className="mt-4 flex justify-center gap-2">
                       {timeWindow !== null && (
                         <Button variant="outline" onClick={() => setTimeWindow(null)}>
                           查看全部历史邮件
                         </Button>
                       )}
                       <Button
+                        variant="accent"
                         onClick={() =>
                           startSync({
                             account_id: selectedAccountId,
@@ -599,7 +776,7 @@ export default function App() {
                     </div>
                   </div>
                 ) : activeView === "all" ? (
-                  <div className="space-y-7">
+                  <div className="space-y-8">
                     {SECTION_META.map((sec) => {
                       const rawList = emails.filter((e) => e.analysis?.category === sec.key);
                       const isEvents = sec.key === "event_opportunity";
@@ -614,31 +791,29 @@ export default function App() {
 
                       return (
                         <section key={sec.key}>
-                          <div className="mb-2.5 flex items-baseline justify-between">
+                          <div className="mb-2.5 flex items-baseline justify-between px-0.5">
                             <div className="flex items-center gap-2">
-                              <span className={`h-2 w-2 rounded-full ${sec.dot}`} />
-                              <h2 className="text-sm font-semibold text-zinc-900">{sec.title}</h2>
-                              <span className="text-xs tabular-nums text-zinc-400">{headerCount}</span>
+                              <span
+                                className={`h-2 w-2 rounded-full ${sec.dot}`}
+                                aria-hidden="true"
+                              />
+                              <h2 className="text-[13.5px] font-semibold tracking-[-0.01em] text-[#1C1917]">
+                                {sec.title}
+                              </h2>
+                              <span className="text-xs tabular-nums text-stone-400">
+                                {headerCount}
+                              </span>
                             </div>
-                            <span className="text-xs text-zinc-400">{sec.subtitle}</span>
+                            <span className="hidden text-xs text-stone-400 sm:inline">
+                              {sec.subtitle}
+                            </span>
                           </div>
                           {isEvents ? (
                             renderEventOpportunityContent(rawList)
                           ) : activeList.length > 0 ? (
-                            <div className="space-y-2">
-                              {activeList.map((e) => (
-                                <EmailCard
-                                  key={e.id}
-                                  email={e}
-                                  onOpen={(item) => setSelectedEmailId(item.id)}
-                                  onToggleHandled={handleToggleHandled}
-                                  onToggleStarred={handleToggleStarred}
-                                  onCorrectCategory={handleCorrectCategory}
-                                />
-                              ))}
-                            </div>
+                            renderEmailListGroup(activeList)
                           ) : (
-                            <div className="rounded-xl border border-dashed border-zinc-200 py-5 text-center text-xs text-zinc-400">
+                            <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-5 text-center text-xs text-stone-400">
                               当前时间范围内暂无进行中的「{sec.title}」邮件
                             </div>
                           )}
@@ -648,23 +823,19 @@ export default function App() {
 
                     {unanalyzedEmails.length > 0 && (
                       <section>
-                        <div className="mb-2.5 flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-amber-400" />
-                          <h2 className="text-sm font-semibold text-zinc-900">待分析 / 分析失败</h2>
-                          <span className="text-xs tabular-nums text-zinc-400">{unanalyzedEmails.length}</span>
+                        <div className="mb-2.5 flex items-center gap-2 px-0.5">
+                          <span
+                            className="h-2 w-2 rounded-full bg-[#C47B1B]"
+                            aria-hidden="true"
+                          />
+                          <h2 className="text-[13.5px] font-semibold text-[#1C1917]">
+                            待分析 / 分析失败
+                          </h2>
+                          <span className="text-xs tabular-nums text-stone-400">
+                            {unanalyzedEmails.length}
+                          </span>
                         </div>
-                        <div className="space-y-2">
-                          {unanalyzedEmails.map((e) => (
-                            <EmailCard
-                              key={e.id}
-                              email={e}
-                              onOpen={(item) => setSelectedEmailId(item.id)}
-                              onToggleHandled={handleToggleHandled}
-                              onToggleStarred={handleToggleStarred}
-                              onCorrectCategory={handleCorrectCategory}
-                            />
-                          ))}
-                        </div>
+                        {renderEmailListGroup(unanalyzedEmails)}
                       </section>
                     )}
 
@@ -700,41 +871,35 @@ export default function App() {
                       return (
                         <section>
                           <button
+                            type="button"
                             onClick={() => setNoiseExpanded((v) => !v)}
-                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-600 transition hover:bg-zinc-100/70"
+                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-[#F5F3EE]/70 px-4 py-3 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
                           >
                             <span className="flex flex-wrap items-center gap-2">
                               {noiseExpanded ? (
-                                <ChevronDown className="h-3.5 w-3.5" />
+                                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                               ) : (
-                                <ChevronRight className="h-3.5 w-3.5" />
+                                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                               )}
-                              <strong className="font-medium text-zinc-800">
+                              <strong className="font-medium text-[#1C1917]">
                                 已过滤噪音（{noiseEmails.length} 封）
                               </strong>
                               {clusterLabels.length > 0 ? (
-                                <span className="text-zinc-500">· {clusterLabels.join(" · ")}</span>
+                                <span className="text-stone-500">
+                                  · {clusterLabels.join(" · ")}
+                                </span>
                               ) : (
-                                <span className="text-zinc-400">默认折叠，可随时核查并一键捞回</span>
+                                <span className="text-stone-400">
+                                  默认折叠，可随时核查并一键捞回
+                                </span>
                               )}
                             </span>
-                            <span className="shrink-0 text-zinc-400">
+                            <span className="shrink-0 text-stone-400">
                               {noiseExpanded ? "收起" : "3 秒扫标题"}
                             </span>
                           </button>
-                          {noiseExpanded && (
-                            <div className="mt-2 space-y-2">
-                              {noiseEmails.map((e) => (
-                                <EmailCard
-                                  key={e.id}
-                                  email={e}
-                                  onOpen={(item) => setSelectedEmailId(item.id)}
-                                  onToggleHandled={handleToggleHandled}
-                                  onToggleStarred={handleToggleStarred}
-                                  onCorrectCategory={handleCorrectCategory}
-                                />
-                              ))}
-                            </div>
+                          {noiseExpanded && noiseEmails.length > 0 && (
+                            <div className="mt-2">{renderEmailListGroup(noiseEmails)}</div>
                           )}
                         </section>
                       );
@@ -746,24 +911,11 @@ export default function App() {
                       emails.filter((e) => e.analysis?.category === "event_opportunity")
                     )}
                   </div>
+                ) : visibleFiltered.length > 0 ? (
+                  renderEmailListGroup(visibleFiltered)
                 ) : (
-                  <div className="space-y-2">
-                    {visibleFiltered.length > 0 ? (
-                      visibleFiltered.map((e) => (
-                        <EmailCard
-                          key={e.id}
-                          email={e}
-                          onOpen={(item) => setSelectedEmailId(item.id)}
-                          onToggleHandled={handleToggleHandled}
-                          onToggleStarred={handleToggleStarred}
-                          onCorrectCategory={handleCorrectCategory}
-                        />
-                      ))
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-zinc-200 py-12 text-center text-xs text-zinc-400">
-                        当前视图下没有邮件
-                      </div>
-                    )}
+                  <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-12 text-center text-xs text-stone-400">
+                    当前视图下没有邮件
                   </div>
                 )}
               </>
