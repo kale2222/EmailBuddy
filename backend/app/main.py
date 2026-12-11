@@ -10,6 +10,7 @@ from app.api.accounts import router as accounts_router
 from app.api.agent import router as agent_router
 from app.api.briefings import router as briefings_router
 from app.api.emails import router as emails_router
+from app.api.profile import router as profile_router
 from app.api.rules import router as rules_router
 from app.api.settings import router as settings_router
 from app.db.database import db
@@ -54,6 +55,7 @@ app.include_router(emails_router)
 app.include_router(briefings_router)
 app.include_router(rules_router)
 app.include_router(agent_router)
+app.include_router(profile_router)
 
 
 @app.get("/api/health")

@@ -14,6 +14,7 @@ from app.db.database import Database, db
 from app.db.repositories.account_repo import AccountRepository
 from app.db.repositories.briefing_repo import BriefingRepository
 from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.profile_repo import ProfileCardRepository
 from app.db.repositories.rule_repo import RuleRepository
 from app.db.repositories.settings_repo import SettingsRepository
 from app.providers.factory import build_mail_provider
@@ -242,7 +243,9 @@ def analyze_pending_emails(
     base_url = settings.get("ai_base_url", "").strip()
     model = settings.get("ai_model", "").strip()
     encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
-    preference = settings.get("user_preference_prompt", "").strip()
+    preference = ProfileCardRepository(database).compile_active_preference(
+        settings.get("user_preference_prompt", "")
+    )
 
     api_key = get_cipher().decrypt(encrypted_key) if encrypted_key else ""
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
@@ -467,7 +470,9 @@ def generate_briefing(
     base_url = settings.get("ai_base_url", "").strip()
     model = settings.get("ai_model", "").strip()
     encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
-    preference = settings.get("user_preference_prompt", "").strip()
+    preference = ProfileCardRepository(database).compile_active_preference(
+        settings.get("user_preference_prompt", "")
+    )
 
     api_key = get_cipher().decrypt(encrypted_key) if encrypted_key else ""
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url

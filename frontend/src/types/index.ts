@@ -252,3 +252,55 @@ export interface SyncJob {
   updated_at: string;
   finished_at: string | null;
 }
+
+export type ProfileCardType =
+  | "identity_focus"
+  | "important_circles"
+  | "priority_signals"
+  | "noise_patterns";
+
+export type ProfileCardStatus = "pending" | "confirmed" | "rejected";
+
+export interface ProfileCard {
+  id: number;
+  card_type: ProfileCardType;
+  title: string;
+  description: string;
+  evidence_domains: string[];
+  triage_directive: string;
+  status: ProfileCardStatus;
+  source: "inferred" | "manual" | "feedback";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfileBootstrapReadiness {
+  total_emails: number;
+  min_emails_required: number;
+  can_bootstrap: boolean;
+  pending_count: number;
+  confirmed_count: number;
+  rejected_count: number;
+  last_bootstrap_at: string | null;
+  new_emails_since_bootstrap: number;
+  new_feedback_since_bootstrap: number;
+  suggest_refresh: boolean;
+}
+
+export interface ProfileCardsResponse {
+  pending: ProfileCard[];
+  confirmed: ProfileCard[];
+  rejected: ProfileCard[];
+  readiness: ProfileBootstrapReadiness;
+  compiled_preference: string;
+}
+
+export interface ProfileBootstrapResult {
+  created_cards: ProfileCard[];
+  sampled_emails: number;
+  total_emails: number;
+  skipped_reason: string | null;
+  usage: Record<string, number>;
+  latency_ms: number;
+  readiness: ProfileBootstrapReadiness;
+}

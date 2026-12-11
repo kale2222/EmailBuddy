@@ -178,8 +178,8 @@
 **架构定位**：用一套极简务实的方案同时落地「反向冷启动 + 透明长期记忆」，并同步补齐 Golden Dataset 评测尺子，量化验证邮件意图识别三项升级的前后增益。
 
 ### 2.1.1 基于历史邮件的画像自举与筛选标准沉淀（详见 [PROFILE_BOOTSTRAP_SPEC.md](./PROFILE_BOOTSTRAP_SPEC.md)）
-- [ ] **反向冷启动 + 透明个人记忆（1 张表极简闭环）**：新增 `user_profile_cards` 表；接入邮箱后对最近最多 200 封邮件做 0 Token 预聚合（高频域名 + 紧凑摘要），用 1 次低成本 Pydantic 结构化 LLM 调用（~¥0.01）推断 3~5 张带真实域名证据的画像卡（`identity_focus` / `important_circles` / `priority_signals` / `noise_patterns`）
-- [ ] **暖纸卡片流审批（`Modify / Delete / Confirm`）与筛选标准编译**：用户逐卡确认/修改/删除（拒选卡片记为 `rejected` 永不重复骚扰）；确认后的卡片自动编译注入分流器、晨报与 Agent 静态前缀；支持新增邮件或纠偏累积后一键增量体检
+- [x] **反向冷启动 + 透明个人记忆（1 张表极简闭环）（已落地）**：新增 `user_profile_cards` 表；接入邮箱后对最近最多 200 封邮件做 0 Token 预聚合（高频域名 + 紧凑摘要），用 1 次低成本 Pydantic 结构化 LLM 调用（~¥0.01）推断 3~5 张带真实域名证据的画像卡（`identity_focus` / `important_circles` / `priority_signals` / `noise_patterns`），代码层强校验剔除幻觉域名
+- [x] **暖纸卡片流审批（`Modify / Delete / Confirm`）与筛选标准编译（已落地）**：用户逐卡确认/修改/删除（拒选卡片记为 `rejected` 永不重复骚扰；噪音卡支持一键写入 0 Token 屏蔽规则）；确认后的卡片按固定顺序编译注入分流器、晨报与 Agent 静态前缀（保持 Prefix Caching 稳定）；支持首页轻柔引导条与增量体检提示
 - [ ] **轻量个人文字素材库**：在设置页支持维护常用自我介绍、经历亮点与简历要点，供 Agent 拟回复时精准引用
 
 ### 2.1.2 脱敏 Golden Dataset 评测底座与可选 Langfuse 对接
@@ -260,5 +260,5 @@
 | 2026-12-11 | **多源信息中枢愿景（跨邮箱扩展至飞书聊天 & 飞书文档）**：将当前「只读 Provider 抽象 + 两段式混合降噪 + 行动意图四分法 + 可溯源晨报 + 暖纸 UI」范式抽象为通用的个人异步信息引擎，远期探索复用官方 `lark-openapi-mcp` 接入个人/课题组飞书群聊（按时间窗/话题块聚合后抽取待办与公告）与飞书文档（增量 Diff / 评论与 @任务追踪），形成一份跨工具统一的每日个人晨报（严守个人/自建空间合规边界，不碰受控公司内网数据） | v4.0+ | 愿景归档 |
 | 2026-12-11 | **主动式个人助理（Proactive Agent：主动提醒与后台备料）**：打开页面或临近事件前主动提醒“今天下午有面试/已收藏活动”，并进阶在后台提前整理「会前准备卡（会议链接 + 历史往返邮件）」与静默预拟草稿；核心挑战在于打扰阈值控制、跨渠道改期的状态闭环与零副作用 HITL 信任边界 | v3.0a | 已归档规划 |
 | 2026-12-11 | **评测底座升级与意图识别深化（Golden Dataset + Trace + 可选 Langfuse）**：本地 SQLite 静默记录全链路延迟/Token/工具轨迹；构建 80~120 封三层脱敏邮件评测集 + 30~50 条对话评测集（支持可选 OTLP 上报 Langfuse 可视化对比）；同步攻克往返上下文意图识别、低置信噪音保护、多意图决策边界与对话意图路由 | v2.1 | 已规划 |
-| 2026-12-11 | **Cora 式历史邮件画像自举（Email Profile Bootstrap）**：新用户接入邮箱后，对最近最多 200 封邮件做 0 Token 预聚合 + 1 次结构化 LLM 调用（~¥0.01），自动生成 3~5 张带真实域名证据的画像卡，用户通过 `Modify / Delete / Confirm` 逐卡确认后直接编译为分流标准与长期记忆（详见 `docs/PROFILE_BOOTSTRAP_SPEC.md`） | v2.1 | 已规划 |
+| 2026-12-11 | **Cora 式历史邮件画像自举（Email Profile Bootstrap）**：新用户接入邮箱后，对最近最多 200 封邮件做 0 Token 预聚合 + 1 次结构化 LLM 调用（~¥0.01），自动生成 3~5 张带真实域名证据的画像卡，用户通过 `Modify / Delete / Confirm` 逐卡确认后直接编译为分流标准与长期记忆（详见 `docs/PROFILE_BOOTSTRAP_SPEC.md`） | v2.1 | 已落地 |
 | 2026-12-11 | **进阶多流派融合记忆演进（Mem0 + Letta + Graphiti + EAIA Reflection）**：当简单画像卡不足以表达高频演化的复杂用户状态时，再按需演进为「Core/Archival 分层 + 4 态自动合并（`ADD/UPDATE/INVALIDATE/NOOP`）+ `valid_from/valid_to` 时序窗口 + 改草稿 Diff 异步反思」记忆引擎（详见 `docs/OPEN_SOURCE_BENCHMARK_AND_OPTIMIZATION.md`） | 远期进阶参考 | 灵感保留 |

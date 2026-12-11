@@ -56,6 +56,7 @@ from app.db.crypto import get_cipher
 from app.db.database import Database, db
 from app.db.repositories.agent_repo import AgentRepository
 from app.db.repositories.email_repo import EmailRepository
+from app.db.repositories.profile_repo import ProfileCardRepository
 from app.db.repositories.settings_repo import SettingsRepository
 
 DraftTone = Literal["formal", "concise", "english"]
@@ -381,7 +382,10 @@ async def stream_agent_chat(
         affiliation=settings.get("user_profile_affiliation", ""),
         signature=settings.get("user_profile_signature", ""),
     )
-    static_prompt = build_static_system_prompt(profile, settings.get("user_preference_prompt", ""))
+    compiled_pref = ProfileCardRepository(database).compile_active_preference(
+        settings.get("user_preference_prompt", "")
+    )
+    static_prompt = build_static_system_prompt(profile, compiled_pref)
 
     now_local = datetime.now().astimezone()
     now_str = f"{now_local.strftime('%Y-%m-%d %H:%M')} ({WEEKDAYS_ZH[now_local.weekday()]})"

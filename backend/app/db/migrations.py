@@ -367,6 +367,29 @@ def _m009_add_jieba_fts_index(conn: sqlite3.Connection) -> None:
     rebuild_all_fts_seg(conn)
 
 
+def _m010_add_user_profile_cards(conn: sqlite3.Connection) -> None:
+    """Add user_profile_cards table for Cora-inspired email profile bootstrap & preference memory."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS user_profile_cards (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_type         TEXT NOT NULL,
+            title             TEXT NOT NULL,
+            description       TEXT NOT NULL,
+            evidence_json     TEXT NOT NULL DEFAULT '[]',
+            triage_directive  TEXT NOT NULL,
+            status            TEXT NOT NULL DEFAULT 'pending',
+            source            TEXT NOT NULL DEFAULT 'inferred',
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_profile_cards_status
+            ON user_profile_cards(status, updated_at DESC);
+        """
+    )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -377,6 +400,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (7, "add_event_subtype_and_recompute_threads", _m007_add_event_subtype_and_recompute_threads),
     (8, "add_agent_sessions_fts_and_profile", _m008_add_agent_sessions_fts_and_profile),
     (9, "add_jieba_fts_index", _m009_add_jieba_fts_index),
+    (10, "add_user_profile_cards", _m010_add_user_profile_cards),
 ]
 
 

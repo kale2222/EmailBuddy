@@ -4,6 +4,7 @@ import {
   BellOff,
   ChevronDown,
   ChevronRight,
+  Compass,
   MailPlus,
   MessageSquareText,
   RotateCcw,
@@ -29,7 +30,13 @@ import {
   useSyncJobController,
   useUpdateEmailState,
 } from "./hooks/useEmailBuddy";
-import type { EmailCategory, EmailItem, RuleType, TimeWindow } from "./types";
+import type {
+  EmailCategory,
+  EmailItem,
+  ProfileBootstrapReadiness,
+  RuleType,
+  TimeWindow,
+} from "./types";
 import {
   getTimeStatus,
   isAcademicLecture,
@@ -95,6 +102,8 @@ export default function App() {
   const [agentPendingPrompt, setAgentPendingPrompt] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"accounts" | "ai" | "rules">("accounts");
+  const [profileReadiness, setProfileReadiness] = useState<ProfileBootstrapReadiness | null>(null);
+  const [profileBannerDismissed, setProfileBannerDismissed] = useState(false);
 
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: settings = null } = useSettings();
@@ -166,6 +175,15 @@ export default function App() {
     () => emails.filter((e) => e.analysis?.category === "action_required" && !e.is_handled).length,
     [emails]
   );
+
+  // Check Cora-style profile bootstrap readiness quietly when accounts/settings update
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    api
+      .listProfileCards()
+      .then((res) => setProfileReadiness(res.readiness))
+      .catch(() => {});
+  }, [accounts.length, settingsOpen, isRunning]);
   useEffect(() => {
     document.title =
       unhandledUrgentCount > 0 ? `(${unhandledUrgentCount}) EmailBuddy` : "EmailBuddy";
@@ -747,6 +765,71 @@ export default function App() {
               </div>
             ) : (
               <>
+                {activeView === "all" &&
+                  !profileBannerDismissed &&
+                  profileReadiness &&
+                  (profileReadiness.pending_count > 0 ||
+                    profileReadiness.suggest_refresh ||
+                    (profileReadiness.can_bootstrap &&
+                      profileReadiness.confirmed_count === 0 &&
+                      profileReadiness.rejected_count === 0)) && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-[#F5F3EE] px-4 py-2.5 text-xs text-stone-700"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Compass className="h-4 w-4 shrink-0 text-[#1E5643]" aria-hidden="true" />
+                        {profileReadiness.pending_count > 0 ? (
+                          <span>
+                            EmailBuddy 初步了解了你的邮件习惯，有{" "}
+                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                              {profileReadiness.pending_count}
+                            </strong>{" "}
+                            条画像建议待确认。
+                          </span>
+                        ) : profileReadiness.suggest_refresh ? (
+                          <span>
+                            近期新增了{" "}
+                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                              {profileReadiness.new_emails_since_bootstrap}
+                            </strong>{" "}
+                            封邮件，可一键更新 EmailBuddy 对你的了解。
+                          </span>
+                        ) : (
+                          <span>
+                            已同步{" "}
+                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                              {profileReadiness.total_emails}
+                            </strong>{" "}
+                            封邮件，想让 EmailBuddy 自动提炼你的专属筛选标准吗？
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          variant="accent"
+                          size="sm"
+                          onClick={() => openSettings("ai")}
+                        >
+                          {profileReadiness.pending_count > 0
+                            ? "去确认画像"
+                            : profileReadiness.suggest_refresh
+                            ? "更新了解"
+                            : "一键了解我"}
+                        </Button>
+                        <button
+                          type="button"
+                          aria-label="暂时收起画像提示"
+                          onClick={() => setProfileBannerDismissed(true)}
+                          className="rounded-md p-1 text-stone-400 transition-colors duration-150 hover:bg-stone-200/60 hover:text-stone-700"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                 {activeView === "all" && (
                   <BriefingCard
                     accountId={selectedAccountId}

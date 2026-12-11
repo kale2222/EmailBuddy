@@ -17,6 +17,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { ProfileCardsSection } from "./ProfileCardsSection";
 
 interface SettingsModalProps {
   open: boolean;
@@ -753,10 +754,17 @@ export function SettingsModal({
                 </div>
               </div>
 
+              {/* Cora-inspired Email Profile Bootstrap & Memory Cards */}
+              <ProfileCardsSection
+                onUpdated={() => {
+                  void qc.invalidateQueries({ queryKey: queryKeys.rules });
+                }}
+              />
+
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-medium text-stone-600">
-                    我的自然语言关注偏好（直接决定 AI 如何四分类）
+                    补充自然语言偏好（会与上方已确认的画像卡片合并生效）
                   </label>
                   <div className="flex items-center gap-2">
                     <button

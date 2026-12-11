@@ -11,6 +11,11 @@ import type {
   FeedbackSummary,
   ImapPreset,
   PendingNotificationItem,
+  ProfileBootstrapResult,
+  ProfileCard,
+  ProfileCardStatus,
+  ProfileCardType,
+  ProfileCardsResponse,
   ReplyDraft,
   RuleItem,
   RuleType,
@@ -198,6 +203,53 @@ export const api = {
     ),
   deleteAgentSession: (sessionId: number) =>
     request<{ ok: boolean }>(`/api/agent/sessions/${sessionId}`, { method: "DELETE" }),
+
+  // v2.1 Cora-inspired Email Profile Bootstrap
+  listProfileCards: () => request<ProfileCardsResponse>("/api/profile/cards"),
+  bootstrapProfile: (maxEmails = 200) =>
+    request<ProfileBootstrapResult>("/api/profile/bootstrap", {
+      method: "POST",
+      body: JSON.stringify({ max_emails: maxEmails }),
+    }),
+  createProfileCard: (payload: {
+    card_type: ProfileCardType;
+    title: string;
+    description: string;
+    triage_directive: string;
+    evidence_domains?: string[];
+  }) =>
+    request<{ card: ProfileCard; readiness: ProfileCardsResponse["readiness"] }>(
+      "/api/profile/cards",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  updateProfileCard: (
+    cardId: number,
+    payload: {
+      card_type?: ProfileCardType;
+      title?: string;
+      description?: string;
+      triage_directive?: string;
+      evidence_domains?: string[];
+      status?: ProfileCardStatus;
+      apply_block_rules?: boolean;
+    }
+  ) =>
+    request<{
+      card: ProfileCard;
+      added_block_rules: RuleItem[];
+      readiness: ProfileCardsResponse["readiness"];
+    }>(`/api/profile/cards/${cardId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteProfileCard: (cardId: number) =>
+    request<{ deleted: boolean; readiness: ProfileCardsResponse["readiness"] }>(
+      `/api/profile/cards/${cardId}`,
+      { method: "DELETE" }
+    ),
 };
 
 export interface AgentStreamCallbacks {
