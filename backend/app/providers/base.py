@@ -28,6 +28,17 @@ class RawEmail:
     has_attachments: bool = False
 
 
+@dataclass
+class HistoryHeaderItem:
+    """Lightweight read-only email header snapshot for historical profile bootstrap (no body/attachments)."""
+
+    sender_name: str
+    sender_email: str
+    subject: str
+    received_at: datetime
+    snippet: str = ""
+
+
 class MailProvider(ABC):
     """Strict read-only email provider abstraction for v0.1."""
 
@@ -38,3 +49,8 @@ class MailProvider(ABC):
     @abstractmethod
     def fetch_recent(self, days: int = 7, last_uid: int | None = None) -> list[RawEmail]:
         """Fetch recent or incremental emails in strict read-only mode."""
+
+    def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
+        """Fast read-only scan of historical headers (From/Subject/Date) without downloading bodies."""
+        del limit
+        return []

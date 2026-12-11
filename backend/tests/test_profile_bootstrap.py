@@ -147,7 +147,9 @@ def test_profile_bootstrap_guard_digest_and_hallucination_domain_filter(tmp_path
         called = True
         return "{}", {}
 
-    small_res = bootstrap_user_profile(small_db, llm_callable=fail_if_called)
+    small_res = bootstrap_user_profile(
+        small_db, include_remote_history=False, llm_callable=fail_if_called
+    )
     assert called is False
     assert small_res["created_cards"] == []
     assert small_res["skipped_reason"] is not None
@@ -184,7 +186,7 @@ def test_profile_bootstrap_guard_digest_and_hallucination_domain_filter(tmp_path
         }
         return json.dumps(payload, ensure_ascii=False), {"total_tokens": 1200}
 
-    res = bootstrap_user_profile(full_db, llm_callable=fake_llm)
+    res = bootstrap_user_profile(full_db, include_remote_history=False, llm_callable=fake_llm)
     assert res["skipped_reason"] is None
     assert len(res["created_cards"]) == 2
     assert "<untrusted_email_content" in captured_prompts[0]
@@ -199,7 +201,7 @@ def test_profile_bootstrap_guard_digest_and_hallucination_domain_filter(tmp_path
     # 3. Incremental run sees rejected cards in prompt and skips duplicate titles
     repo = ProfileCardRepository(full_db)
     repo.update_card(by_type["noise_patterns"]["id"], status="rejected")
-    res_inc = bootstrap_user_profile(full_db, llm_callable=fake_llm)
+    res_inc = bootstrap_user_profile(full_db, include_remote_history=False, llm_callable=fake_llm)
     assert "电商促销群发" in captured_prompts[1]
     assert res_inc["created_cards"] == []
 
@@ -273,5 +275,99 @@ def test_profile_api_crud_and_noise_card_block_rule_bridge(tmp_path: Path, monke
     r_del = client.delete(f"/api/profile/cards/{created_card['id']}")
     assert r_del.status_code == 200
     assert r_del.json()["deleted"] is True
+
+
+def test_profile_bootstrap_remote_history_500_stratified_sampling(tmp_path: Path) -> None:
+    """Verify remote history header scan supports 200-500 emails and stratified per-domain sampling."""
+    import json
+    from app.agent.profile_bootstrap import bootstrap_user_profile, build_mailbox_digest
+    from app.providers.base import HistoryHeaderItem
+
+    # Local DB only has 6 recent emails (simulating default 7-day sync)
+    small_db = _seed_mailbox_with_emails(tmp_path / "remote_500.db", count=6)
+    now = datetime.now(timezone.utc)
+
+    # Simulate 260 remote historical headers spanning 120 days:
+    # 200 noisy bulk newsletters from one domain + 60 diverse high-signal emails
+    remote_items: list[HistoryHeaderItem] = []
+    for i in range(200):
+        remote_items.append(
+            HistoryHeaderItem(
+                sender_name="Daily Digest",
+                sender_email="news@bulk-newsletter.example",
+                subject=f"Daily tech digest issue #{i + 1}",
+                received_at=now - timedelta(days=10 + (i % 100)),
+                snippet="Automated newsletter summary",
+            )
+        )
+    for i in range(30):
+        remote_items.append(
+            HistoryHeaderItem(
+                sender_name="导师实验室",
+                sender_email="prof@lab.sustech.edu.cn",
+                subject=f"组会论文讨论安排 #{i + 1}",
+                received_at=now - timedelta(days=15 + i * 2),
+                snippet="请准备本周实验进展汇报",
+            )
+        )
+    for i in range(30):
+        remote_items.append(
+            HistoryHeaderItem(
+                sender_name="Anthropic / Claude",
+                sender_email="team@anthropic.com",
+                subject=f"API developer update #{i + 1}",
+                received_at=now - timedelta(days=20 + i * 3),
+                snippet="Claude model updates and billing",
+            )
+        )
+
+    digest = build_mailbox_digest(
+        small_db,
+        max_emails=500,
+        remote_headers=remote_items,
+    )
+    assert digest.sampled_emails == 266
+    assert digest.remote_fetched == 260
+    assert "lab.sustech.edu.cn" in digest.valid_domains
+    assert "anthropic.com" in digest.valid_domains
+    assert "bulk-newsletter.example" in digest.valid_domains
+    # Stratified sampling prevents the 200-email bulk domain from drowning out other domains
+    assert digest.fenced_prompt_text.count("bulk-newsletter.example |") <= 5
+    assert "anthropic.com |" in digest.fenced_prompt_text
+    assert "lab.sustech.edu.cn |" in digest.fenced_prompt_text
+    assert digest.date_span  # Non-empty date range across months
+
+    def fake_llm(_sys: str, _usr: str) -> tuple[str, dict]:
+        return (
+            json.dumps(
+                {
+                    "cards": [
+                        {
+                            "card_type": "important_circles",
+                            "title": "导师课题组与 AI 开发者生态",
+                            "description": "过去数月高频收到 lab.sustech.edu.cn 与 anthropic.com 邮件。",
+                            "evidence_domains": ["lab.sustech.edu.cn", "anthropic.com"],
+                            "triage_directive": "来自 lab.sustech.edu.cn 的组会通知优先标为高相关",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            {"total_tokens": 1800},
+        )
+
+    res = bootstrap_user_profile(
+        small_db,
+        max_emails=500,
+        include_remote_history=True,
+        remote_fetcher=lambda _db, _limit: remote_items,
+        llm_callable=fake_llm,
+    )
+    assert res["skipped_reason"] is None
+    assert res["sampled_emails"] == 266
+    assert res["remote_fetched"] == 260
+    assert len(res["created_cards"]) == 1
+    assert set(res["created_cards"][0]["evidence_domains"]) == {"lab.sustech.edu.cn", "anthropic.com"}
+
 
 

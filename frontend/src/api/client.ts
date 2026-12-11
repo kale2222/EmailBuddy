@@ -206,10 +206,13 @@ export const api = {
 
   // v2.1 Cora-inspired Email Profile Bootstrap
   listProfileCards: () => request<ProfileCardsResponse>("/api/profile/cards"),
-  bootstrapProfile: (maxEmails = 200) =>
+  bootstrapProfile: (maxEmails = 200, includeRemoteHistory = true) =>
     request<ProfileBootstrapResult>("/api/profile/bootstrap", {
       method: "POST",
-      body: JSON.stringify({ max_emails: maxEmails }),
+      body: JSON.stringify({
+        max_emails: maxEmails,
+        include_remote_history: includeRemoteHistory,
+      }),
     }),
   createProfileCard: (payload: {
     card_type: ProfileCardType;

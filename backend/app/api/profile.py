@@ -17,7 +17,8 @@ router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
 class BootstrapRequest(BaseModel):
-    max_emails: int = Field(default=200, ge=20, le=250)
+    max_emails: int = Field(default=200, ge=50, le=500)
+    include_remote_history: bool = True
 
 
 class CreateCardRequest(BaseModel):
@@ -60,8 +61,13 @@ def list_profile_cards() -> dict:
 @router.post("/bootstrap")
 def run_profile_bootstrap(payload: BootstrapRequest | None = None) -> dict:
     max_emails = payload.max_emails if payload else 200
+    include_remote_history = payload.include_remote_history if payload else True
     try:
-        result = bootstrap_user_profile(db, max_emails=max_emails)
+        result = bootstrap_user_profile(
+            db,
+            max_emails=max_emails,
+            include_remote_history=include_remote_history,
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

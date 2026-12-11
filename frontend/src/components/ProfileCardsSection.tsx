@@ -61,6 +61,7 @@ export function ProfileCardsSection({ onUpdated }: Props) {
   const [data, setData] = useState<ProfileCardsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [bootstrapping, setBootstrapping] = useState(false);
+  const [sampleSize, setSampleSize] = useState<200 | 500>(200);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
 
@@ -101,18 +102,19 @@ export function ProfileCardsSection({ onUpdated }: Props) {
     setBootstrapping(true);
     setNotice(null);
     try {
-      const res = await api.bootstrapProfile(200);
+      const res = await api.bootstrapProfile(sampleSize, true);
+      const spanText = res.date_span ? `（${res.date_span}）` : "";
       if (res.skipped_reason) {
         setNotice({ kind: "info", text: res.skipped_reason });
       } else if (res.created_cards.length === 0) {
         setNotice({
           kind: "info",
-          text: `已复核最近 ${res.sampled_emails} 封邮件，暂未发现需要新增的画像条目。`,
+          text: `已只读扫描 ${res.sampled_emails} 封历史邮件${spanText}，暂未发现需要新增的画像条目。`,
         });
       } else {
         setNotice({
           kind: "info",
-          text: `已基于最近 ${res.sampled_emails} 封邮件提炼出 ${res.created_cards.length} 条画像建议，请逐条确认或修改。`,
+          text: `已只读扫描 ${res.sampled_emails} 封历史邮件${spanText}，提炼出 ${res.created_cards.length} 条画像建议，请逐条确认或修改。`,
         });
       }
       await loadCards();
@@ -243,11 +245,32 @@ export function ProfileCardsSection({ onUpdated }: Props) {
             )}
           </div>
           <p className="text-xs leading-relaxed text-stone-600">
-            从你的最近历史邮件中提炼关注领域、重要联系圈与噪音特征；确认后直接作为邮件分流、每日晨报与对话助理的统一标准。
+            跨越数月只读扫描历史邮件发件人与主题（不导入旧邮件、不消耗逐封分流额度），提炼你的关注领域、重要圈层与噪音特征。
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="历史邮件采样数量"
+            className="inline-flex rounded-lg border border-stone-200/90 bg-white p-0.5 text-[11px] tabular-nums"
+          >
+            {([200, 500] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={bootstrapping}
+                onClick={() => setSampleSize(n)}
+                className={
+                  sampleSize === n
+                    ? "rounded-md bg-[#1C1917] px-2 py-0.5 font-medium text-[#FCFBF9]"
+                    : "rounded-md px-2 py-0.5 text-stone-600 hover:bg-[#F5F3EE] hover:text-[#1C1917]"
+                }
+              >
+                {n} 封
+              </button>
+            ))}
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -268,9 +291,9 @@ export function ProfileCardsSection({ onUpdated }: Props) {
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {bootstrapping
-              ? "正在阅读最近邮件…"
+              ? `正在扫描 ${sampleSize} 封历史邮件…`
               : confirmed.length > 0 || pending.length > 0
-              ? "重新分析最近邮件"
+              ? "重新分析历史邮件"
               : "从历史邮件了解我"}
           </Button>
         </div>

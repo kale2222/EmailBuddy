@@ -9,13 +9,14 @@ import base64
 import email.utils
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import urlencode
 
 import httpx
 
-from app.providers.base import MailProvider, RawEmail
+from app.providers.base import HistoryHeaderItem, MailProvider, RawEmail
 from app.providers.imap_provider import html_to_clean_text, make_snippet
 
 GMAIL_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -257,6 +258,88 @@ class GmailOAuthProvider(MailProvider):
                 results.append(parse_gmail_message(detail_resp.json()))
 
         return results
+
+    def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
+        """Fast read-only Gmail metadata scan across INBOX history (headers + snippet only)."""
+        cap = max(20, min(int(limit), 500))
+        msg_ids: list[str] = []
+
+        with httpx.Client(timeout=self.timeout) as client:
+            headers = self._headers(client)
+            page_token: str | None = None
+            while len(msg_ids) < cap:
+                params: dict[str, Any] = {
+                    "q": "in:inbox",
+                    "maxResults": min(100, cap - len(msg_ids)),
+                }
+                if page_token:
+                    params["pageToken"] = page_token
+                resp = client.get(f"{GMAIL_API_BASE}/messages", headers=headers, params=params)
+                resp.raise_for_status()
+                body = resp.json()
+                stubs = body.get("messages") or []
+                for s in stubs:
+                    mid = str(s.get("id") or "")
+                    if mid:
+                        msg_ids.append(mid)
+                page_token = body.get("nextPageToken")
+                if not page_token or not stubs:
+                    break
+
+            if not msg_ids:
+                return []
+
+            def _fetch_meta(mid: str) -> HistoryHeaderItem | None:
+                r = client.get(
+                    f"{GMAIL_API_BASE}/messages/{mid}",
+                    headers=headers,
+                    params=[
+                        ("format", "metadata"),
+                        ("metadataHeaders", "From"),
+                        ("metadataHeaders", "Subject"),
+                        ("metadataHeaders", "Date"),
+                    ],
+                )
+                if r.status_code != 200:
+                    return None
+                data = r.json()
+                hdrs = {
+                    (h.get("name") or "").lower(): (h.get("value") or "").strip()
+                    for h in ((data.get("payload") or {}).get("headers") or [])
+                }
+                sender_name, sender_email = email.utils.parseaddr(hdrs.get("from", ""))
+                sender_name = sender_name.strip() or sender_email
+                subject = hdrs.get("subject") or "(无主题)"
+                raw_date = hdrs.get("date", "")
+                received_at = datetime.now(timezone.utc)
+                if raw_date:
+                    try:
+                        parsed_dt = email.utils.parsedate_to_datetime(raw_date)
+                        received_at = (
+                            parsed_dt.replace(tzinfo=timezone.utc)
+                            if parsed_dt.tzinfo is None
+                            else parsed_dt.astimezone(timezone.utc)
+                        )
+                    except Exception:
+                        pass
+                return HistoryHeaderItem(
+                    sender_name=sender_name,
+                    sender_email=sender_email.strip(),
+                    subject=subject.strip(),
+                    received_at=received_at,
+                    snippet=(data.get("snippet") or "").strip()[:120],
+                )
+
+            items: list[HistoryHeaderItem] = []
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                futs = [pool.submit(_fetch_meta, mid) for mid in msg_ids[:cap]]
+                for fut in as_completed(futs):
+                    item = fut.result()
+                    if item is not None:
+                        items.append(item)
+
+        items.sort(key=lambda x: x.received_at, reverse=True)
+        return items
 
 
 def serialize_token_json(token_data: dict[str, Any]) -> str:

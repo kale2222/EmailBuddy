@@ -298,6 +298,8 @@ export interface ProfileCardsResponse {
 export interface ProfileBootstrapResult {
   created_cards: ProfileCard[];
   sampled_emails: number;
+  remote_fetched?: number;
+  date_span?: string;
   total_emails: number;
   skipped_reason: string | null;
   usage: Record<string, number>;

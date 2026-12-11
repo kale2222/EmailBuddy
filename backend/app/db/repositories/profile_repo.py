@@ -256,6 +256,9 @@ class ProfileCardRepository:
         """Return local email volume, card counts, and whether initial/incremental bootstrap is recommended."""
         with self.db.connect() as conn:
             total_emails = int(conn.execute("SELECT COUNT(*) FROM emails").fetchone()[0])
+            enabled_accounts = int(
+                conn.execute("SELECT COUNT(*) FROM accounts WHERE enabled = 1").fetchone()[0]
+            )
             counts_rows = conn.execute(
                 "SELECT status, COUNT(*) AS cnt FROM user_profile_cards GROUP BY status"
             ).fetchall()
@@ -285,7 +288,7 @@ class ProfileCardRepository:
         pending_count = counts.get("pending", 0)
         confirmed_count = counts.get("confirmed", 0)
         rejected_count = counts.get("rejected", 0)
-        can_bootstrap = total_emails >= MIN_EMAILS_FOR_BOOTSTRAP
+        can_bootstrap = total_emails >= MIN_EMAILS_FOR_BOOTSTRAP or enabled_accounts > 0
         suggest_refresh = bool(
             last_bootstrap_at
             and pending_count == 0

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from bs4 import BeautifulSoup
 from imap_tools import AND, MailBox, MailBoxUnencrypted
 
-from app.providers.base import MailProvider, RawEmail
+from app.providers.base import HistoryHeaderItem, MailProvider, RawEmail
 
 IMAP_PRESETS = [
     {
@@ -265,3 +265,56 @@ class IMAPProvider(MailProvider):
                 )
 
         return results
+
+    def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
+        """Fast read-only headers-only scan across INBOX history (no bodies or attachments downloaded)."""
+        cap = max(20, min(int(limit), 500))
+        items: list[HistoryHeaderItem] = []
+
+        with self._create_mailbox().login(self.email, self.password, initial_folder=None) as mb:
+            mb.folder.set("INBOX", readonly=True)
+            raw_uids = mb.uids()
+            if not raw_uids:
+                return []
+
+            numeric_uids = sorted(
+                (int(u) for u in raw_uids if str(u).isdigit()),
+                reverse=True,
+            )[:cap]
+            if not numeric_uids:
+                return []
+
+            # Fetch headers in chunks of 120 UIDs to avoid overly long IMAP commands on QQ/Exmail
+            chunk_size = 120
+            for idx in range(0, len(numeric_uids), chunk_size):
+                chunk = [str(u) for u in numeric_uids[idx : idx + chunk_size]]
+                for msg in mb.fetch(
+                    AND(uid=",".join(chunk)),
+                    mark_seen=False,
+                    headers_only=True,
+                    reverse=True,
+                ):
+                    received_at = msg.date
+                    if received_at is None or received_at.year <= 1901:
+                        received_at = datetime.now(timezone.utc)
+                    elif received_at.tzinfo is None:
+                        received_at = received_at.replace(tzinfo=timezone.utc)
+
+                    if msg.from_values:
+                        sender_email = (msg.from_values.email or "").strip()
+                        sender_name = (msg.from_values.name or sender_email).strip()
+                    else:
+                        sender_email = (msg.from_ or "").strip()
+                        sender_name = sender_email
+
+                    items.append(
+                        HistoryHeaderItem(
+                            sender_name=sender_name,
+                            sender_email=sender_email,
+                            subject=(msg.subject or "(无主题)").strip(),
+                            received_at=received_at,
+                            snippet="",
+                        )
+                    )
+
+        return items
