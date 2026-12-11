@@ -120,6 +120,7 @@ export function AgentDrawer({
   const [streamDraft, setStreamDraft] = useState<ReplyDraft | null>(null);
   const [streamCitations, setStreamCitations] = useState<AgentCitation[]>([]);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -204,14 +205,16 @@ export function AgentDrawer({
 
       setInput("");
       setErrorText(null);
+      setLastFailedPrompt(null);
       setStreaming(true);
       setStatusText("正在思考…");
       setStreamContent("");
       setStreamDraft(null);
       setStreamCitations([]);
 
+      const tempId = -Date.now();
       const tempUserMsg: AgentMessage = {
-        id: -Date.now(),
+        id: tempId,
         session_id: activeSession?.id ?? 0,
         role: "user",
         content: text,
@@ -274,7 +277,9 @@ export function AgentDrawer({
               refreshSessions();
             },
             onError: (msg) => {
+              setMessages((prev) => prev.filter((m) => m.id !== tempId));
               setErrorText(msg);
+              setLastFailedPrompt(text);
               setStatusText("");
             },
           },
@@ -282,7 +287,9 @@ export function AgentDrawer({
         );
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
+          setMessages((prev) => prev.filter((m) => m.id !== tempId));
           setErrorText((err as Error).message || "网络连接中断，请重试");
+          setLastFailedPrompt(text);
         }
       } finally {
         setStreaming(false);
@@ -595,8 +602,17 @@ export function AgentDrawer({
               )}
 
               {errorText && (
-                <div className="rounded-xl border border-[#F2C9C4] bg-[#FEF2F0] px-3.5 py-2.5 text-xs text-[#B42318]">
-                  {errorText}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2C9C4] bg-[#FEF2F0] px-3.5 py-2.5 text-xs text-[#B42318]">
+                  <span>{errorText}</span>
+                  {lastFailedPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => sendMessage(lastFailedPrompt)}
+                      className="shrink-0 cursor-pointer rounded-md border border-[#E6B3AC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#B42318] transition-colors hover:bg-[#FCE8E5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                    >
+                      重试
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -18,6 +18,8 @@ from typing import Any, Literal
 
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
+import httpx
+from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, AgentRunResultEvent, RunContext, UsageLimits
 from pydantic_ai.messages import (
@@ -235,9 +237,11 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
     return agent
 
 
-def _resolve_model(settings: dict[str, str], override_model: Model | None = None) -> Model:
+def _resolve_model(
+    settings: dict[str, str], override_model: Model | None = None
+) -> tuple[Model, httpx.AsyncClient | None]:
     if override_model is not None:
-        return override_model
+        return override_model, None
     base_url = settings.get("ai_base_url", "").strip()
     model_name = settings.get("ai_model", "").strip()
     encrypted_key = settings.get("ai_api_key_encrypted", "").strip()
@@ -245,8 +249,18 @@ def _resolve_model(settings: dict[str, str], override_model: Model | None = None
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
     if not base_url or not model_name or (not api_key and not is_local_ollama):
         raise RuntimeError("尚未配置 AI 模型地址或 API Key，请先在右上角「设置 → AI 与偏好」中完成配置。")
-    provider = OpenAIProvider(base_url=base_url, api_key=api_key or "ollama")
-    return OpenAIChatModel(model_name, provider=provider)
+    # Override PydanticAI's default 5s connect timeout to tolerate cloud API / proxy TLS jitter
+    http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=20.0, read=90.0, write=30.0, pool=15.0)
+    )
+    openai_client = AsyncOpenAI(
+        base_url=base_url,
+        api_key=api_key or "ollama",
+        max_retries=2,
+        http_client=http_client,
+    )
+    provider = OpenAIProvider(openai_client=openai_client)
+    return OpenAIChatModel(model_name, provider=provider), http_client
 
 
 def _to_pydantic_history(messages: list[dict[str, Any]]) -> list[ModelMessage]:
@@ -318,16 +332,13 @@ async def stream_agent_chat(
         },
     }
 
-    # 2. Load history & apply sliding-window compaction before appending new user prompt
+    # 2. Load history & apply sliding-window compaction
     existing_messages = agent_repo.list_messages(session["id"])
     older, recent = select_history_window(existing_messages, max_recent_messages=8, token_budget=4500)
     rolling_summary = session.get("rolling_summary", "")
     if older:
         rolling_summary = compact_history_deterministic(rolling_summary, older)
         agent_repo.update_rolling_summary(session["id"], rolling_summary)
-
-    # Persist user message immediately
-    agent_repo.append_message(session_id=session["id"], role="user", content=user_text)
 
     # 3. Build static prefix (cacheable) + dynamic turn prompt
     profile = UserProfile(
@@ -350,8 +361,9 @@ async def stream_agent_chat(
     if current_email:
         deps.register_email(current_email)
 
+    http_client: httpx.AsyncClient | None = None
     try:
-        model = _resolve_model(settings, override_model=model_override)
+        model, http_client = _resolve_model(settings, override_model=model_override)
     except Exception as exc:
         yield {"event": "error", "data": {"message": str(exc)}}
         return
@@ -399,8 +411,15 @@ async def stream_agent_chat(
                             "requests": getattr(run_usage, "requests", 0) or 0,
                         }
     except Exception as exc:
-        yield {"event": "error", "data": {"message": f"对话生成失败：{exc}"}}
+        err_str = str(exc)
+        if "timed out" in err_str.lower() or "timeout" in err_str.lower():
+            yield {"event": "error", "data": {"message": "模型响应超时（网络或接口波动），请点击重试。"}}
+        else:
+            yield {"event": "error", "data": {"message": f"对话生成失败：{err_str}"}}
         return
+    finally:
+        if http_client is not None:
+            await http_client.aclose()
 
     raw_text = final_output_text or "".join(raw_output_parts)
     citations = verify_citations(raw_text, deps.allowed_emails)
@@ -418,6 +437,8 @@ async def stream_agent_chat(
     if citations:
         yield {"event": "citations", "data": {"items": citations}}
 
+    # Persist user + assistant messages together only after a successful turn (prevents orphaned user msgs on timeout)
+    agent_repo.append_message(session_id=session["id"], role="user", content=user_text)
     saved_msg = agent_repo.append_message(
         session_id=session["id"],
         role="assistant",
