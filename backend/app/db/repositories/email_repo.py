@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
+from app.db.fts_tokenizer import sync_email_fts_row
 from app.db.migrations import normalize_thread_subject
 from app.providers.base import RawEmail
 
@@ -132,6 +133,8 @@ class EmailRepository:
                 )
                 if cur.rowcount > 0:
                     inserted += 1
+                    if cur.lastrowid:
+                        sync_email_fts_row(conn, int(cur.lastrowid))
         return inserted
 
     def list_emails(
@@ -487,6 +490,7 @@ class EmailRepository:
                 "UPDATE emails SET analysis_status = 'done', analysis_error = NULL WHERE id = ?",
                 (email_id,),
             )
+            sync_email_fts_row(conn, email_id)
 
     def get_triage_stats(self) -> dict[str, Any]:
         """Compute hybrid triage savings, LLM token usage, and noise cluster breakdown."""

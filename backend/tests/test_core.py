@@ -48,7 +48,7 @@ def test_secret_cipher_roundtrip(tmp_path: Path) -> None:
 def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
     test_db = Database(db_path=tmp_path / "wal.db")
     applied_first = test_db.init()
-    assert applied_first == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert applied_first == [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
     applied_second = test_db.init()
     assert applied_second == []
@@ -57,7 +57,7 @@ def test_wal_mode_and_versioned_migrations_idempotent(tmp_path: Path) -> None:
         journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         assert str(journal).lower() == "wal"
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert versions == [1, 2, 3, 4, 5, 6, 7, 8]
+        assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9]
         email_cols = {r["name"] for r in conn.execute("PRAGMA table_info(emails)").fetchall()}
         assert {"in_reply_to", "references_header", "list_unsubscribe", "has_attachments", "thread_key", "notified_at"} <= email_cols
         acc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(accounts)").fetchall()}

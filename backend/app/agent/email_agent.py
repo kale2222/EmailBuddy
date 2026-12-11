@@ -9,6 +9,7 @@ Deep module encapsulating:
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from collections.abc import AsyncIterator
@@ -22,6 +23,8 @@ import httpx
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, AgentRunResultEvent, RunContext, UsageLimits
+from pydantic_ai.capabilities import ProcessHistory
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     ModelMessage,
@@ -44,8 +47,10 @@ from app.agent.context import (
     build_static_system_prompt,
     clean_citation_markers,
     compact_history_deterministic,
+    prune_old_tool_results,
     select_history_window,
     verify_citations,
+    wrap_untrusted_email_content,
 )
 from app.db.crypto import get_cipher
 from app.db.database import Database, db
@@ -94,12 +99,38 @@ class AgentDeps:
         }
 
 
+logger = logging.getLogger(__name__)
+_OTEL_CONFIGURED = False
+
+
+def configure_optional_otel() -> bool:
+    """Enable PydanticAI OTLP/Langfuse instrumentation only when explicitly configured via env vars."""
+    global _OTEL_CONFIGURED
+    if _OTEL_CONFIGURED:
+        return True
+    has_otel = bool(
+        os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+        or os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
+    )
+    if not has_otel:
+        return False
+    try:
+        Agent.instrument_all()
+        _OTEL_CONFIGURED = True
+        return True
+    except Exception as exc:
+        logger.warning("Optional OTel instrumentation skipped: %s", exc)
+        return False
+
+
 def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[AgentDeps, str]:
+    configure_optional_otel()
     agent: Agent[AgentDeps, str] = Agent(
         model=model,
         deps_type=AgentDeps,
         instructions=static_instructions,
         retries=2,
+        capabilities=[ProcessHistory(prune_old_tool_results)],
     )
 
     @agent.tool
@@ -131,7 +162,11 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
                     f"[更早邮件 #{h['id']}] {h.get('received_at', '')} | {h.get('sender_name', '')} <{h.get('sender_email', '')}>\n"
                     f"主题：{h.get('subject', '')}\n内容：{h_body}"
                 )
-        return "\n".join(lines)
+        return wrap_untrusted_email_content(
+            "\n".join(lines),
+            email_id=int(detail["id"]),
+            source="email_thread",
+        )
 
     @agent.tool
     def search_emails(
@@ -168,7 +203,7 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
                 f"{r['sender_name']} | {r['category']}{handled_part} | {r['subject']} "
                 f"-> {r['summary']}{time_part}{loc_part}"
             )
-        return "\n".join(lines)
+        return wrap_untrusted_email_content("\n".join(lines), source="search_results")
 
     @agent.tool
     def list_schedule(
@@ -207,7 +242,7 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
                 f"- [#{r['email_id']}] ({r['account_name']}) [{r['category']}{sub} rel={r['relevance_score']}] "
                 f"{r['subject']} -> {r['summary']}{time_part}{loc_part}"
             )
-        return "\n".join(lines)
+        return wrap_untrusted_email_content("\n".join(lines), source="schedule_items")
 
     @agent.tool
     def compose_reply_draft(
@@ -376,13 +411,14 @@ async def stream_agent_chat(
     raw_output_parts: list[str] = []
     usage_dict: dict[str, Any] = {}
     final_output_text = ""
+    hit_usage_limit = False
 
     try:
         async with agent.run_stream_events(
             turn_prompt,
             message_history=history,
             deps=deps,
-            usage_limits=UsageLimits(request_limit=6),
+            usage_limits=UsageLimits(request_limit=6, total_tokens_limit=32000),
         ) as stream:
             async for event in stream:
                 if isinstance(event, FunctionToolCallEvent):
@@ -410,6 +446,20 @@ async def stream_agent_chat(
                             "total_tokens": getattr(run_usage, "total_tokens", 0) or 0,
                             "requests": getattr(run_usage, "requests", 0) or 0,
                         }
+    except UsageLimitExceeded:
+        hit_usage_limit = True
+        usage_dict["limit_exceeded"] = True
+        if raw_output_parts or deps.draft:
+            wrap_note = "\n\n（注：本轮检索已达到单次安全步数上限，以上为目前已整理出的结果。）"
+            raw_output_parts.append(wrap_note)
+            yield {"event": "delta", "data": {"text": wrap_note}}
+        else:
+            fallback_msg = (
+                "本轮跨邮箱检索已达到单次安全上限，暂未能整理出完整结论。"
+                "建议缩小时间范围，或补充更具体的关键词（如发件人、主题词）后再试。"
+            )
+            raw_output_parts.append(fallback_msg)
+            yield {"event": "delta", "data": {"text": fallback_msg}}
     except Exception as exc:
         err_str = str(exc)
         if "timed out" in err_str.lower() or "timeout" in err_str.lower():
@@ -421,7 +471,7 @@ async def stream_agent_chat(
         if http_client is not None:
             await http_client.aclose()
 
-    raw_text = final_output_text or "".join(raw_output_parts)
+    raw_text = final_output_text if (final_output_text and not hit_usage_limit) else "".join(raw_output_parts)
     citations = verify_citations(raw_text, deps.allowed_emails)
     # If the agent drafted a reply to an email or read the current email without explicit [#id], still verify draft link
     if deps.draft and deps.draft.get("reply_to_email_id"):

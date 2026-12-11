@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
+from app.db.fts_tokenizer import build_fts_match_query
 
 CS_TECH_RE = re.compile(
     r"(计算机|人工智能|大模型|智能体|算法|机器学习|深度学习|自然语言|高性能计算|软件工程|数据科学|网络安全|算力|芯片|\bAI\b|\bLLM\b|\bAgent\b|\bComputing\b|\bComputer\b)",
@@ -218,10 +219,36 @@ class AgentRepository:
             params.append(f"%{account_name.strip()}%")
 
         rows: list[sqlite3.Row] = []
+        seg_expr = build_fts_match_query(q)
         fts_expr = _escape_fts_trigram(q)
 
         with self.db.connect() as conn:
-            if fts_expr:
+            # 1. Primary path: jieba-segmented FTS5 + weighted BM25 (handles 2-char CJK & mixed queries)
+            if seg_expr:
+                try:
+                    seg_clauses = ["emails_fts_seg MATCH ?"] + clauses
+                    seg_params = [seg_expr] + params + [eff_limit]
+                    rows = conn.execute(
+                        f"""
+                        SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                               e.snippet, e.is_handled, a.name AS account_name,
+                               ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                               ea.event_end_at, ea.event_location, ea.relevance_score
+                        FROM emails_fts_seg
+                        JOIN emails e ON e.id = emails_fts_seg.rowid
+                        JOIN accounts a ON a.id = e.account_id
+                        LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                        WHERE {' AND '.join(seg_clauses)}
+                        ORDER BY bm25(emails_fts_seg, 0.0, 4.0, 2.0, 1.0, 3.0) ASC, e.received_at DESC
+                        LIMIT ?
+                        """,
+                        seg_params,
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    rows = []
+
+            # 2. Secondary path: trigram FTS5 for rare substrings (>= 3 chars)
+            if not rows and fts_expr:
                 try:
                     fts_clauses = ["emails_fts MATCH ?"] + clauses
                     fts_params = [fts_expr] + params + [eff_limit]
@@ -236,7 +263,7 @@ class AgentRepository:
                         JOIN accounts a ON a.id = e.account_id
                         LEFT JOIN email_analyses ea ON ea.email_id = e.id
                         WHERE {' AND '.join(fts_clauses)}
-                        ORDER BY e.received_at DESC
+                        ORDER BY bm25(emails_fts) ASC, e.received_at DESC
                         LIMIT ?
                         """,
                         fts_params,

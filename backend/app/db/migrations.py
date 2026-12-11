@@ -12,6 +12,7 @@ from app.config import (
     DEFAULT_AI_MODEL,
     DEFAULT_USER_PREFERENCE,
 )
+from app.db.fts_tokenizer import rebuild_all_fts_seg
 
 THREAD_PREFIX_RE = re.compile(
     r"^\s*(?:(?:re|fw|fwd|回复|转发|答复)\s*[:：]\s*)+",
@@ -361,6 +362,11 @@ def _m008_add_agent_sessions_fts_and_profile(conn: sqlite3.Connection) -> None:
         )
 
 
+def _m009_add_jieba_fts_index(conn: sqlite3.Connection) -> None:
+    """Add jieba-segmented FTS5 index (`emails_fts_seg`) for accurate 2-char CJK + BM25 search."""
+    rebuild_all_fts_seg(conn)
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -370,6 +376,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (6, "add_threading_and_notifications", _m006_add_threading_and_notifications),
     (7, "add_event_subtype_and_recompute_threads", _m007_add_event_subtype_and_recompute_threads),
     (8, "add_agent_sessions_fts_and_profile", _m008_add_agent_sessions_fts_and_profile),
+    (9, "add_jieba_fts_index", _m009_add_jieba_fts_index),
 ]
 
 
