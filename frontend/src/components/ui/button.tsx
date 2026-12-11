@@ -7,14 +7,14 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 const VARIANT_CLASSES: Record<NonNullable<ButtonProps["variant"]>, string> = {
-  default: "bg-[#1C1917] text-[#FCFBF9] hover:bg-[#292524]",
-  accent: "bg-[#1E5643] text-white hover:bg-[#174435]",
-  secondary: "bg-[#EFECE4] text-[#1C1917] hover:bg-[#E5E0D5]",
+  default: "bg-[#1D1D1F] text-white hover:bg-[#323236]",
+  accent: "bg-[#0071E3] text-white hover:bg-[#0062C4]",
+  secondary: "bg-[#F2F3F6] text-[#1D1D1F] hover:bg-[#E7E9EE]",
   outline:
-    "border border-stone-200/90 bg-white text-stone-700 hover:border-stone-300 hover:bg-[#F7F5F0] hover:text-stone-900",
-  ghost: "text-stone-600 hover:bg-stone-200/55 hover:text-stone-900",
-  success: "bg-[#1E5643] text-white hover:bg-[#174435]",
-  destructive: "text-[#B42318] hover:bg-[#FEF2F0]",
+    "border border-black/[0.10] bg-white text-[#1D1D1F] hover:border-black/[0.18] hover:bg-[#F5F6F8]",
+  ghost: "text-[#6E6E73] hover:bg-black/[0.05] hover:text-[#1D1D1F]",
+  success: "bg-[#188038] text-white hover:bg-[#136B2E]",
+  destructive: "text-[#D93025] hover:bg-[#FFF2F1]",
 };
 
 const SIZE_CLASSES: Record<NonNullable<ButtonProps["size"]>, string> = {
@@ -30,7 +30,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          "inline-flex cursor-pointer items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 focus-visible:ring-offset-1 focus-visible:ring-offset-[#FCFBF9] disabled:pointer-events-none disabled:opacity-45",
+          "inline-flex cursor-pointer items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 focus-visible:ring-offset-1 focus-visible:ring-offset-white disabled:pointer-events-none disabled:opacity-45",
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],
           className

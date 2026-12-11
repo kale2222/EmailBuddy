@@ -1,34 +1,37 @@
 @import "tailwindcss";
 
 :root {
-  --eb-canvas: #fcfbf9;
+  --eb-canvas: #ffffff;
   --eb-surface: #ffffff;
-  --eb-sidebar: #f5f3ee;
-  --eb-subtle: #f3f0ea;
-  --eb-hover: #f7f5f0;
-  --eb-selected: #efece4;
-  --eb-ink: #1c1917;
-  --eb-ink-secondary: #57534e;
-  --eb-ink-muted: #78716c;
-  --eb-border: rgba(28, 25, 23, 0.09);
-  --eb-border-strong: rgba(28, 25, 23, 0.16);
-  --eb-accent: #1e5643;
-  --eb-accent-hover: #174435;
-  --eb-accent-soft: #ecf5f1;
-  --eb-urgent: #c43b2b;
-  --eb-urgent-soft: #fef2f0;
-  --eb-event: #b4690e;
-  --eb-event-soft: #fdf6ec;
+  --eb-sidebar: #f5f6f8;
+  --eb-subtle: #f2f3f6;
+  --eb-hover: #f5f6f8;
+  --eb-selected: #eef5ff;
+  --eb-ink: #1d1d1f;
+  --eb-ink-secondary: #6e6e73;
+  --eb-ink-muted: #86868b;
+  --eb-border: rgba(0, 0, 0, 0.07);
+  --eb-border-strong: rgba(0, 0, 0, 0.13);
+  --eb-accent: #0071e3;
+  --eb-accent-hover: #0062c4;
+  --eb-accent-soft: #eef5ff;
+  --eb-urgent: #d93025;
+  --eb-urgent-soft: #fff2f1;
+  --eb-event: #c26b0a;
+  --eb-event-soft: #fff7eb;
   --eb-fyi: #3b6e8c;
-  --eb-fyi-soft: #eef5f9;
+  --eb-fyi-soft: #f0f6fa;
+  --eb-success: #188038;
+  --eb-success-soft: #eef8f1;
 }
 
 @layer base {
   html {
     background-color: var(--eb-canvas);
     color: var(--eb-ink);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    -webkit-tap-highlight-color: rgba(30, 86, 67, 0.1);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: rgba(0, 113, 227, 0.1);
   }
 
   @media (pointer: fine) {
@@ -38,12 +41,12 @@
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     caret-color: var(--eb-accent);
   }
 
   ::selection {
-    background-color: rgba(30, 86, 67, 0.16);
+    background-color: rgba(0, 113, 227, 0.16);
     color: var(--eb-ink);
   }
 
@@ -55,10 +58,10 @@
     touch-action: manipulation;
   }
 
-  /* Subtle warm scrollbars */
+  /* Crisp macOS-style minimal scrollbars */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(28, 25, 23, 0.16) transparent;
+    scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -71,12 +74,12 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: rgba(28, 25, 23, 0.15);
+    background-color: rgba(0, 0, 0, 0.14);
     border-radius: 9999px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(28, 25, 23, 0.28);
+    background-color: rgba(0, 0, 0, 0.26);
   }
 }
 
@@ -94,14 +97,14 @@
 .email-html-body {
   max-width: 68ch;
   font-size: 14.5px;
-  line-height: 1.78;
-  color: #292524;
+  line-height: 1.75;
+  color: #1d1d1f;
   word-break: break-word;
 }
 .email-html-body img {
   max-width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 .email-html-body a {
   color: var(--eb-accent);

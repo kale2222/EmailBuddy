@@ -6,13 +6,13 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 const VARIANT_MAP: Record<NonNullable<BadgeProps["variant"]>, string> = {
-  default: "bg-[#1C1917] text-[#FCFBF9]",
-  secondary: "bg-[#EFECE4] text-stone-700",
-  outline: "bg-white text-stone-600 ring-1 ring-inset ring-stone-200/90",
-  amber: "bg-[#FDF6EC] text-[#9A560A] ring-1 ring-inset ring-[#E9CFA8]/80",
-  danger: "bg-[#FEF2F0] text-[#B42318] ring-1 ring-inset ring-[#F5C6BE]/90",
-  warning: "bg-[#FFF4E8] text-[#B54708] ring-1 ring-inset ring-[#F6D0A7]/90",
-  success: "bg-[#ECF5F1] text-[#1E5643] ring-1 ring-inset ring-[#BFE0D2]/90",
+  default: "bg-[#1D1D1F] text-white",
+  secondary: "bg-[#F2F3F6] text-[#424245]",
+  outline: "bg-white text-[#6E6E73] ring-1 ring-inset ring-black/[0.09]",
+  amber: "bg-[#FFF7EB] text-[#9A560A] ring-1 ring-inset ring-[#F3D7AC]/80",
+  danger: "bg-[#FFF2F1] text-[#C5221F] ring-1 ring-inset ring-[#F8C8C4]/90",
+  warning: "bg-[#FFF5EB] text-[#B54708] ring-1 ring-inset ring-[#F6D0A7]/90",
+  success: "bg-[#EEF8F1] text-[#188038] ring-1 ring-inset ring-[#BDE3C8]/90",
 };
 
 export function Badge({ className, variant = "secondary", ...props }: BadgeProps) {

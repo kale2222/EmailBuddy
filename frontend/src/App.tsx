@@ -51,13 +51,13 @@ const SECTION_META: Array<{ key: EmailCategory; title: string; subtitle: string;
     key: "action_required",
     title: "待办与截止",
     subtitle: "未处理优先，已处理自动沉底",
-    dot: "bg-[#C43B2B]",
+    dot: "bg-[#D93025]",
   },
   {
     key: "event_opportunity",
     title: "活动与机会",
     subtitle: "学生活动与竞赛优先，学术讲座折叠收纳",
-    dot: "bg-[#C47B1B]",
+    dot: "bg-[#C26B0A]",
   },
   {
     key: "fyi",
@@ -452,7 +452,7 @@ export default function App() {
 
   function renderEmailListGroup(list: EmailItem[]) {
     return (
-      <div className="divide-y divide-stone-200/65 overflow-hidden rounded-xl border border-stone-200/85 bg-white">
+      <div className="divide-y divide-black/[0.055] overflow-hidden rounded-xl border border-black/[0.08] bg-white">
         {list.map((e) => (
           <EmailCard
             key={e.id}
@@ -484,7 +484,7 @@ export default function App() {
         {activeActivities.length > 0 ? (
           renderEmailListGroup(activeActivities)
         ) : (
-          <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-5 text-center text-xs text-stone-400">
+          <div className="rounded-xl border border-dashed border-black/[0.08] bg-white/50 py-5 text-center text-xs text-[#86868B]">
             当前时间范围内暂无进行中的学生活动 / 竞赛 / 实习机会
           </div>
         )}
@@ -496,25 +496,25 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setLecturesExpanded((v) => !v)}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-[#F8F6F1] px-4 py-2.5 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-black/[0.07] bg-[#F5F6F8] px-4 py-2.5 text-xs text-[#515154] transition-colors hover:bg-[#EDEEF1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
                 >
                   <span className="flex flex-wrap items-center gap-1.5">
                     {lecturesExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-[#C47B1B]" aria-hidden="true" />
+                      <ChevronDown className="h-3.5 w-3.5 text-[#C26B0A]" aria-hidden="true" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-[#C47B1B]" aria-hidden="true" />
+                      <ChevronRight className="h-3.5 w-3.5 text-[#C26B0A]" aria-hidden="true" />
                     )}
-                    <span className="font-medium text-[#1C1917]">
+                    <span className="font-medium text-[#1D1D1F]">
                       学术讲座（{activeLectures.length} 场）
                     </span>
-                    <span className="text-stone-500">
+                    <span className="text-[#6E6E73]">
                       ·{" "}
                       {csLectureCount > 0
                         ? `含 ${csLectureCount} 场计算机 / AI 相关，已排最前`
                         : "计算机 / AI 相关优先"}
                     </span>
                   </span>
-                  <span className="shrink-0 text-stone-400">
+                  <span className="shrink-0 text-[#86868B]">
                     {lecturesExpanded ? "收起" : "展开查看"}
                   </span>
                 </button>
@@ -522,7 +522,7 @@ export default function App() {
               </>
             ) : (
               <div className="mt-3">
-                <div className="mb-1.5 px-1 text-[11.5px] text-stone-400">
+                <div className="mb-1.5 px-1 text-[11.5px] text-[#86868B]">
                   学术讲座（{activeLectures.length} 场 · 计算机 / AI 相关优先）
                 </div>
                 {renderEmailListGroup(activeLectures)}
@@ -536,7 +536,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setExpiredEventsExpanded((v) => !v)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-stone-200/90 bg-transparent px-4 py-2 text-xs text-stone-500 transition-colors hover:bg-[#F5F3EE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-black/[0.08] bg-transparent px-4 py-2 text-xs text-[#6E6E73] transition-colors hover:bg-[#F5F6F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
             >
               <span className="flex items-center gap-1.5">
                 {expiredEventsExpanded ? (
@@ -546,7 +546,7 @@ export default function App() {
                 )}
                 <span>已结束活动与讲座（{expiredEvents.length} 封）</span>
               </span>
-              <span className="text-stone-400">{expiredEventsExpanded ? "收起" : "展开"}</span>
+              <span className="text-[#86868B]">{expiredEventsExpanded ? "收起" : "展开"}</span>
             </button>
             {expiredEventsExpanded && (
               <div className="mt-2">{renderEmailListGroup(expiredEvents)}</div>
@@ -562,7 +562,7 @@ export default function App() {
     banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#FCFBF9] text-[#1C1917]">
+    <div className="flex h-screen overflow-hidden bg-[#FFFFFF] text-[#1D1D1F]">
       <Sidebar
         accounts={accounts}
         activeView={activeView}
@@ -583,12 +583,12 @@ export default function App() {
 
       <main id="main-content" className="flex flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 bg-[#FCFBF9] px-7 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] bg-[#FFFFFF] px-7 py-3">
           <div className="flex items-center gap-3">
-            <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1C1917]">
+            <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
               {viewTitle}
             </h1>
-            <span className="text-xs text-stone-400">
+            <span className="text-xs text-[#86868B]">
               {selectedAccountId
                 ? accounts.find((a) => a.id === selectedAccountId)?.name
                 : `${accounts.length} 个邮箱`}
@@ -598,7 +598,7 @@ export default function App() {
             <div
               role="group"
               aria-label="时间范围"
-              className="ml-1 flex rounded-lg bg-[#EFECE4]/85 p-0.5 text-xs"
+              className="ml-1 flex rounded-lg bg-[#EDEEF1]/85 p-0.5 text-xs"
             >
               {TIME_WINDOWS.map((tw) => {
                 const active = timeWindow === tw.value;
@@ -608,10 +608,10 @@ export default function App() {
                     type="button"
                     onClick={() => setTimeWindow(tw.value)}
                     aria-pressed={active}
-                    className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition-[color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+                    className={`cursor-pointer rounded-md px-2.5 py-0.5 text-[11.5px] font-medium transition-[color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                       active
-                        ? "bg-white text-[#1C1917] shadow-2xs"
-                        : "text-stone-500 hover:text-[#1C1917]"
+                        ? "bg-white text-[#1D1D1F] shadow-2xs"
+                        : "text-[#6E6E73] hover:text-[#1D1D1F]"
                     }`}
                   >
                     {tw.label}
@@ -625,7 +625,7 @@ export default function App() {
             {/* Search Input ("/" shortcut) */}
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-stone-400"
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#86868B]"
                 aria-hidden="true"
               />
               <input
@@ -638,14 +638,14 @@ export default function App() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索邮件… (/)"
-                className="h-7 w-44 rounded-lg border border-stone-200/90 bg-white pr-7 pl-8 text-xs text-[#1C1917] transition-[width,border-color,box-shadow] duration-150 placeholder:text-stone-400 focus:w-56 focus:border-[#1E5643] focus:outline-none focus:ring-2 focus:ring-[#1E5643]/20"
+                className="h-7 w-44 rounded-lg border border-black/[0.08] bg-white pr-7 pl-8 text-xs text-[#1D1D1F] transition-[width,border-color,box-shadow] duration-150 placeholder:text-[#86868B] focus:w-56 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/20"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="清空搜索"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-stone-400 hover:text-[#1C1917]"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-[#86868B] hover:text-[#1D1D1F]"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -670,7 +670,7 @@ export default function App() {
                   );
                 }}
                 title="开启或查看待办桌面提醒"
-                className={notifPermission === "granted" ? "text-[#1E5643]" : "text-stone-500"}
+                className={notifPermission === "granted" ? "text-[#0071E3]" : "text-[#6E6E73]"}
               >
                 {notifPermission === "granted" ? (
                   <Bell className="h-3.5 w-3.5" aria-hidden="true" />
@@ -689,19 +689,19 @@ export default function App() {
                 size="sm"
                 onClick={() => startReanalyze({ forceAll: false })}
                 disabled={isRunning}
-                className="border-[#E9CFA8] bg-[#FDF6EC] text-[#9A560A] hover:bg-[#FAECD8]"
+                className="border-[#E9CFA8] bg-[#FFF7EB] text-[#9A560A] hover:bg-[#FAECD8]"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 分析未完成 ({unanalyzedEmails.length})
               </Button>
             )}
 
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4]/70">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-[#515154] transition-colors hover:bg-[#EDEEF1]/70">
               <input
                 type="checkbox"
                 checked={hideHandled}
                 onChange={(e) => setHideHandled(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#1E5643]"
+                className="h-3.5 w-3.5 accent-[#0071E3]"
               />
               <span>隐藏已处理</span>
             </label>
@@ -713,13 +713,13 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center justify-between border-b border-stone-200/80 bg-[#F5F3EE] px-7 py-2 text-xs text-stone-700"
+            className="flex items-center justify-between border-b border-black/[0.07] bg-[#F5F6F8] px-7 py-2 text-xs text-[#3A3A3C]"
           >
             <span>{topNotice}</span>
             <button
               type="button"
               onClick={() => setBanner(null)}
-              className="cursor-pointer text-stone-400 transition-colors hover:text-[#1C1917]"
+              className="cursor-pointer text-[#86868B] transition-colors hover:text-[#1D1D1F]"
             >
               关闭
             </button>
@@ -731,26 +731,26 @@ export default function App() {
           <div className="mx-auto max-w-[880px]">
             {initialLoading ? (
               <div className="space-y-4" aria-busy="true" aria-label="正在加载邮件">
-                <div className="h-32 animate-pulse rounded-xl border border-stone-200/70 bg-white" />
-                <div className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200/70 bg-white">
+                <div className="h-32 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+                <div className="divide-y divide-black/[0.05] overflow-hidden rounded-xl border border-black/[0.06] bg-white">
                   {[0, 1, 2, 3].map((idx) => (
                     <div key={idx} className="space-y-2 px-4 py-4">
-                      <div className="h-3 w-40 animate-pulse rounded bg-stone-100" />
-                      <div className="h-4 w-3/4 animate-pulse rounded bg-stone-100" />
-                      <div className="h-3 w-1/2 animate-pulse rounded bg-stone-100/80" />
+                      <div className="h-3 w-40 animate-pulse rounded bg-[#F2F3F6]" />
+                      <div className="h-4 w-3/4 animate-pulse rounded bg-[#F2F3F6]" />
+                      <div className="h-3 w-1/2 animate-pulse rounded bg-[#F5F6F8]" />
                     </div>
                   ))}
                 </div>
               </div>
             ) : accounts.length === 0 ? (
-              <div className="mx-auto mt-16 max-w-md rounded-2xl border border-stone-200/90 bg-white p-8 text-center">
+              <div className="mx-auto mt-16 max-w-md rounded-2xl border border-black/[0.08] bg-white p-8 text-center">
                 <div className="mx-auto mb-4 flex justify-center">
                   <EmailBuddyMark className="h-10 w-10" />
                 </div>
-                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#1C1917]">
+                <h2 className="text-base font-semibold tracking-[-0.015em] text-[#1D1D1F]">
                   欢迎使用 EmailBuddy
                 </h2>
-                <p className="mt-2 text-xs leading-relaxed text-stone-500">
+                <p className="mt-2 text-xs leading-relaxed text-[#6E6E73]">
                   本地只读聚合你的多个邮箱（高校邮箱、QQ、企业邮与 Gmail），自动过滤低价值噪音，每天 30 秒掌握真正重要的事。
                 </p>
                 <div className="mt-6 flex justify-center gap-2.5">
@@ -776,14 +776,14 @@ export default function App() {
                     <div
                       role="status"
                       aria-live="polite"
-                      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-[#F5F3EE] px-4 py-2.5 text-xs text-stone-700"
+                      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-[#F5F6F8] px-4 py-2.5 text-xs text-[#3A3A3C]"
                     >
                       <div className="flex items-center gap-2.5">
-                        <Compass className="h-4 w-4 shrink-0 text-[#1E5643]" aria-hidden="true" />
+                        <Compass className="h-4 w-4 shrink-0 text-[#0071E3]" aria-hidden="true" />
                         {profileReadiness.pending_count > 0 ? (
                           <span>
                             EmailBuddy 初步了解了你的邮件习惯，有{" "}
-                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                            <strong className="font-semibold text-[#1D1D1F] tabular-nums">
                               {profileReadiness.pending_count}
                             </strong>{" "}
                             条画像建议待确认。
@@ -791,7 +791,7 @@ export default function App() {
                         ) : profileReadiness.suggest_refresh ? (
                           <span>
                             近期新增了{" "}
-                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                            <strong className="font-semibold text-[#1D1D1F] tabular-nums">
                               {profileReadiness.new_emails_since_bootstrap}
                             </strong>{" "}
                             封邮件，可一键更新 EmailBuddy 对你的了解。
@@ -799,7 +799,7 @@ export default function App() {
                         ) : (
                           <span>
                             已同步{" "}
-                            <strong className="font-semibold text-[#1C1917] tabular-nums">
+                            <strong className="font-semibold text-[#1D1D1F] tabular-nums">
                               {profileReadiness.total_emails}
                             </strong>{" "}
                             封邮件，想让 EmailBuddy 自动提炼你的专属筛选标准吗？
@@ -822,7 +822,7 @@ export default function App() {
                           type="button"
                           aria-label="暂时收起画像提示"
                           onClick={() => setProfileBannerDismissed(true)}
-                          className="rounded-md p-1 text-stone-400 transition-colors duration-150 hover:bg-stone-200/60 hover:text-stone-700"
+                          className="rounded-md p-1 text-[#86868B] transition-colors duration-150 hover:bg-black/[0.05] hover:text-[#3A3A3C]"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -841,8 +841,8 @@ export default function App() {
                 )}
 
                 {emails.length === 0 ? (
-                  <div className="mt-6 rounded-xl border border-dashed border-stone-200/90 bg-white/60 py-14 text-center">
-                    <p className="text-sm text-stone-500">
+                  <div className="mt-6 rounded-xl border border-dashed border-black/[0.08] bg-white/60 py-14 text-center">
+                    <p className="text-sm text-[#6E6E73]">
                       {timeWindow === 1
                         ? "今天暂无新邮件"
                         : timeWindow === 7
@@ -891,14 +891,14 @@ export default function App() {
                                 className={`h-2 w-2 rounded-full ${sec.dot}`}
                                 aria-hidden="true"
                               />
-                              <h2 className="text-[13.5px] font-semibold tracking-[-0.01em] text-[#1C1917]">
+                              <h2 className="text-[13.5px] font-semibold tracking-[-0.01em] text-[#1D1D1F]">
                                 {sec.title}
                               </h2>
-                              <span className="text-xs tabular-nums text-stone-400">
+                              <span className="text-xs tabular-nums text-[#86868B]">
                                 {headerCount}
                               </span>
                             </div>
-                            <span className="hidden text-xs text-stone-400 sm:inline">
+                            <span className="hidden text-xs text-[#86868B] sm:inline">
                               {sec.subtitle}
                             </span>
                           </div>
@@ -907,7 +907,7 @@ export default function App() {
                           ) : activeList.length > 0 ? (
                             renderEmailListGroup(activeList)
                           ) : (
-                            <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-5 text-center text-xs text-stone-400">
+                            <div className="rounded-xl border border-dashed border-black/[0.08] bg-white/50 py-5 text-center text-xs text-[#86868B]">
                               当前时间范围内暂无进行中的「{sec.title}」邮件
                             </div>
                           )}
@@ -919,13 +919,13 @@ export default function App() {
                       <section>
                         <div className="mb-2.5 flex items-center gap-2 px-0.5">
                           <span
-                            className="h-2 w-2 rounded-full bg-[#C47B1B]"
+                            className="h-2 w-2 rounded-full bg-[#C26B0A]"
                             aria-hidden="true"
                           />
-                          <h2 className="text-[13.5px] font-semibold text-[#1C1917]">
+                          <h2 className="text-[13.5px] font-semibold text-[#1D1D1F]">
                             待分析 / 分析失败
                           </h2>
-                          <span className="text-xs tabular-nums text-stone-400">
+                          <span className="text-xs tabular-nums text-[#86868B]">
                             {unanalyzedEmails.length}
                           </span>
                         </div>
@@ -967,7 +967,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setNoiseExpanded((v) => !v)}
-                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-[#F5F3EE]/70 px-4 py-3 text-xs text-stone-600 transition-colors hover:bg-[#EFECE4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-black/[0.07] bg-[#F5F6F8]/70 px-4 py-3 text-xs text-[#515154] transition-colors hover:bg-[#EDEEF1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
                           >
                             <span className="flex flex-wrap items-center gap-2">
                               {noiseExpanded ? (
@@ -975,20 +975,20 @@ export default function App() {
                               ) : (
                                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                               )}
-                              <strong className="font-medium text-[#1C1917]">
+                              <strong className="font-medium text-[#1D1D1F]">
                                 已过滤噪音（{noiseEmails.length} 封）
                               </strong>
                               {clusterLabels.length > 0 ? (
-                                <span className="text-stone-500">
+                                <span className="text-[#6E6E73]">
                                   · {clusterLabels.join(" · ")}
                                 </span>
                               ) : (
-                                <span className="text-stone-400">
+                                <span className="text-[#86868B]">
                                   默认折叠，可随时核查并一键捞回
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 text-stone-400">
+                            <span className="shrink-0 text-[#86868B]">
                               {noiseExpanded ? "收起" : "3 秒扫标题"}
                             </span>
                           </button>
@@ -1008,7 +1008,7 @@ export default function App() {
                 ) : visibleFiltered.length > 0 ? (
                   renderEmailListGroup(visibleFiltered)
                 ) : (
-                  <div className="rounded-xl border border-dashed border-stone-200/90 bg-white/50 py-12 text-center text-xs text-stone-400">
+                  <div className="rounded-xl border border-dashed border-black/[0.08] bg-white/50 py-12 text-center text-xs text-[#86868B]">
                     当前视图下没有邮件
                   </div>
                 )}
@@ -1058,13 +1058,13 @@ export default function App() {
           }}
           aria-label="打开邮件伙伴（快捷键 ⌘K）"
           title="问邮件伙伴 (⌘K)"
-          className="fixed right-6 bottom-6 z-30 inline-flex cursor-pointer items-center gap-2 rounded-full border border-stone-200/90 bg-white px-4 py-2.5 text-[13px] font-medium text-[#1C1917] shadow-[0_8px_28px_rgba(28,25,23,0.10)] transition-transform duration-150 hover:-translate-y-0.5 hover:border-[#1E5643]/35 hover:bg-[#FCFBF9] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/40"
+          className="fixed right-6 bottom-6 z-30 inline-flex cursor-pointer items-center gap-2 rounded-full border border-black/[0.08] bg-white px-4 py-2.5 text-[13px] font-medium text-[#1D1D1F] shadow-[0_8px_28px_rgba(0,0,0,0.10)] transition-transform duration-150 hover:-translate-y-0.5 hover:border-[#0071E3]/35 hover:bg-[#FFFFFF] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1E5643] text-white">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0071E3] text-white">
             <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
           <span>问伙伴</span>
-          <kbd className="hidden rounded border border-stone-200 bg-[#F5F3EE] px-1.5 py-0.5 font-sans text-[10px] text-stone-500 sm:inline">
+          <kbd className="hidden rounded border border-black/[0.08] bg-[#F5F6F8] px-1.5 py-0.5 font-sans text-[10px] text-[#6E6E73] sm:inline">
             ⌘K
           </kbd>
         </button>

@@ -60,7 +60,7 @@ function renderInlineBold(text: string) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) =>
     part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-      <strong key={idx} className="font-semibold text-[#1C1917]">
+      <strong key={idx} className="font-semibold text-[#1D1D1F]">
         {part.slice(2, -2)}
       </strong>
     ) : (
@@ -72,13 +72,13 @@ function renderInlineBold(text: string) {
 function FormattedProse({ text }: { text: string }) {
   const lines = text.split("\n");
   return (
-    <div className="space-y-1.5 text-[13.5px] leading-[1.75] text-[#292524]">
+    <div className="space-y-1.5 text-[13.5px] leading-[1.75] text-[#1D1D1F]">
       {lines.map((line, idx) => {
         const trimmed = line.trim();
         if (!trimmed) return <div key={idx} className="h-1" />;
         if (/^#{1,3}\s+/.test(trimmed)) {
           return (
-            <div key={idx} className="pt-1 font-semibold text-[#1C1917]">
+            <div key={idx} className="pt-1 font-semibold text-[#1D1D1F]">
               {renderInlineBold(trimmed.replace(/^#{1,3}\s+/, ""))}
             </div>
           );
@@ -86,7 +86,7 @@ function FormattedProse({ text }: { text: string }) {
         if (/^[-•*]\s+/.test(trimmed)) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-0.5">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1E5643]/60" aria-hidden="true" />
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0071E3]/60" aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 {renderInlineBold(trimmed.replace(/^[-•*]\s+/, ""))}
               </div>
@@ -371,15 +371,15 @@ export function AgentDrawer({
 
   return (
     <Sheet open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <SheetContent className="max-w-[520px] bg-[#FCFBF9]">
+      <SheetContent className="max-w-[520px] bg-[#FFFFFF]">
         {/* Header */}
-        <div className="relative flex items-center justify-between border-b border-stone-200/80 bg-[#F8F6F1] px-5 py-3.5">
+        <div className="relative flex items-center justify-between border-b border-black/[0.07] bg-[#F5F6F8] px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#ECF5F1] text-[#1E5643]">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF5FF] text-[#0071E3]">
               <MessageSquareText className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <SheetTitle className="truncate text-[14px] font-semibold tracking-[-0.015em] text-[#1C1917]">
+              <SheetTitle className="truncate text-[14px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
                 邮件伙伴
               </SheetTitle>
               <SheetDescription className="sr-only">
@@ -398,7 +398,7 @@ export function AgentDrawer({
               }}
               aria-label="历史对话"
               title="历史对话"
-              className={historyOpen ? "bg-[#EFECE4] text-[#1C1917]" : ""}
+              className={historyOpen ? "bg-[#EDEEF1] text-[#1D1D1F]" : ""}
             >
               <History className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -418,13 +418,13 @@ export function AgentDrawer({
 
           {/* History Dropdown */}
           {historyOpen && (
-            <div className="absolute top-full right-4 left-4 z-20 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-stone-200/90 bg-white p-1.5 shadow-[0_14px_36px_rgba(28,25,23,0.12)]">
-              <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-stone-400">
+            <div className="absolute top-full right-4 left-4 z-20 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.12)]">
+              <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-[#86868B]">
                 <span>近期对话记录</span>
                 <span className="tabular-nums">{sessions.length} 条</span>
               </div>
               {sessions.length === 0 ? (
-                <div className="px-3 py-5 text-center text-xs text-stone-400">暂无历史对话</div>
+                <div className="px-3 py-5 text-center text-xs text-[#86868B]">暂无历史对话</div>
               ) : (
                 <div className="space-y-0.5">
                   {sessions.map((s) => {
@@ -443,16 +443,16 @@ export function AgentDrawer({
                         }}
                         className={`group flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
                           isCurrent
-                            ? "bg-[#EFECE4] font-medium text-[#1C1917]"
-                            : "text-stone-700 hover:bg-[#F7F5F0]"
+                            ? "bg-[#EDEEF1] font-medium text-[#1D1D1F]"
+                            : "text-[#3A3A3C] hover:bg-[#F2F3F6]"
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           {s.email_id ? (
-                            <Mail className="h-3.5 w-3.5 shrink-0 text-[#1E5643]" aria-hidden="true" />
+                            <Mail className="h-3.5 w-3.5 shrink-0 text-[#0071E3]" aria-hidden="true" />
                           ) : (
                             <MessageSquareText
-                              className="h-3.5 w-3.5 shrink-0 text-stone-400"
+                              className="h-3.5 w-3.5 shrink-0 text-[#86868B]"
                               aria-hidden="true"
                             />
                           )}
@@ -462,7 +462,7 @@ export function AgentDrawer({
                           type="button"
                           onClick={(e) => handleDeleteSession(e, s.id)}
                           aria-label="删除对话"
-                          className="shrink-0 cursor-pointer rounded p-1 text-stone-400 opacity-0 transition-opacity hover:bg-stone-200/70 hover:text-[#C43B2B] group-hover:opacity-100 focus-visible:opacity-100"
+                          className="shrink-0 cursor-pointer rounded p-1 text-[#86868B] opacity-0 transition-opacity hover:bg-black/[0.06] hover:text-[#D93025] group-hover:opacity-100 focus-visible:opacity-100"
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -477,16 +477,16 @@ export function AgentDrawer({
 
         {/* Focused Email Context Strip */}
         {contextEmail && (
-          <div className="flex items-center justify-between gap-2 border-b border-stone-200/70 bg-[#F5F3EE]/80 px-5 py-2 text-[11.5px] text-stone-600">
+          <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] bg-[#F5F6F8]/80 px-5 py-2 text-[11.5px] text-[#515154]">
             <div className="flex min-w-0 items-center gap-1.5">
-              <Mail className="h-3.5 w-3.5 shrink-0 text-[#1E5643]" aria-hidden="true" />
-              <span className="shrink-0 text-stone-400">当前邮件：</span>
-              <span className="truncate font-medium text-[#1C1917]">{contextEmail.subject}</span>
+              <Mail className="h-3.5 w-3.5 shrink-0 text-[#0071E3]" aria-hidden="true" />
+              <span className="shrink-0 text-[#86868B]">当前邮件：</span>
+              <span className="truncate font-medium text-[#1D1D1F]">{contextEmail.subject}</span>
             </div>
             <button
               type="button"
               onClick={handleNewGlobalChat}
-              className="shrink-0 cursor-pointer text-[11px] font-medium text-[#1E5643] hover:underline"
+              className="shrink-0 cursor-pointer text-[11px] font-medium text-[#0071E3] hover:underline"
             >
               切回全局
             </button>
@@ -497,10 +497,10 @@ export function AgentDrawer({
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-5">
           {messages.length === 0 && !streaming ? (
             <div className="pt-4">
-              <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1C1917]">
+              <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
                 {isEmailBound ? "关于这封邮件，需要我帮你做什么？" : "有什么想找、想理清的邮件？"}
               </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73]">
                 {isEmailBound
                   ? "我会结合这封邮件的正文、历史往返和你的日程，帮你提炼重点或拟好体面回复。"
                   : "我会跨所有已接入邮箱查阅真实邮件，帮你找活动、理进度，绝不凭空编造。"}
@@ -512,10 +512,10 @@ export function AgentDrawer({
                     key={q}
                     type="button"
                     onClick={() => sendMessage(q)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/85 bg-white px-3.5 py-2.5 text-left text-[12.5px] text-[#1C1917] transition-colors duration-150 hover:border-stone-300 hover:bg-[#F8F6F1] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-black/[0.08] bg-white px-3.5 py-2.5 text-left text-[12.5px] text-[#1D1D1F] transition-colors duration-150 hover:border-black/[0.15] hover:bg-[#F5F6F8] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
                   >
                     <span>{q}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#86868B]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -525,7 +525,7 @@ export function AgentDrawer({
               {messages.map((m) => (
                 <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
                   {m.role === "user" ? (
-                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#EFECE4] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#1C1917]">
+                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#EDEEF1] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#1D1D1F]">
                       {m.content}
                     </div>
                   ) : (
@@ -545,12 +545,12 @@ export function AgentDrawer({
                               key={c.email_id}
                               type="button"
                               onClick={() => onOpenEmailId(c.email_id)}
-                              className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-lg border border-stone-200/85 bg-[#F5F3EE]/80 px-2.5 py-1 text-[11px] text-stone-600 transition-colors hover:border-[#1E5643]/40 hover:bg-[#ECF5F1] hover:text-[#1E5643] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                              className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-lg border border-black/[0.08] bg-[#F5F6F8]/80 px-2.5 py-1 text-[11px] text-[#515154] transition-colors hover:border-[#0071E3]/40 hover:bg-[#EEF5FF] hover:text-[#0071E3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
                             >
-                              <span className="shrink-0 font-medium text-stone-800">
+                              <span className="shrink-0 font-medium text-[#1D1D1F]">
                                 {c.account_name}
                               </span>
-                              <span className="text-stone-400">·</span>
+                              <span className="text-[#86868B]">·</span>
                               <span className="truncate max-w-[200px]">{c.subject}</span>
                               <ArrowUpRight className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
                             </button>
@@ -566,9 +566,9 @@ export function AgentDrawer({
               {streaming && (
                 <div className="space-y-2" aria-live="polite">
                   {statusText && (
-                    <div className="flex items-center gap-2 text-xs text-stone-500">
+                    <div className="flex items-center gap-2 text-xs text-[#6E6E73]">
                       <span
-                        className="h-2 w-2 animate-pulse rounded-full bg-[#1E5643]"
+                        className="h-2 w-2 animate-pulse rounded-full bg-[#0071E3]"
                         aria-hidden="true"
                       />
                       <span>{statusText}</span>
@@ -589,10 +589,10 @@ export function AgentDrawer({
                           key={c.email_id}
                           type="button"
                           onClick={() => onOpenEmailId(c.email_id)}
-                          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-lg border border-stone-200/85 bg-[#F5F3EE]/80 px-2.5 py-1 text-[11px] text-stone-600"
+                          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-lg border border-black/[0.08] bg-[#F5F6F8]/80 px-2.5 py-1 text-[11px] text-[#515154]"
                         >
-                          <span className="shrink-0 font-medium text-stone-800">{c.account_name}</span>
-                          <span className="text-stone-400">·</span>
+                          <span className="shrink-0 font-medium text-[#1D1D1F]">{c.account_name}</span>
+                          <span className="text-[#86868B]">·</span>
                           <span className="truncate max-w-[200px]">{c.subject}</span>
                         </button>
                       ))}
@@ -602,13 +602,13 @@ export function AgentDrawer({
               )}
 
               {errorText && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2C9C4] bg-[#FEF2F0] px-3.5 py-2.5 text-xs text-[#B42318]">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2C9C4] bg-[#FFF2F1] px-3.5 py-2.5 text-xs text-[#B42318]">
                   <span>{errorText}</span>
                   {lastFailedPrompt && (
                     <button
                       type="button"
                       onClick={() => sendMessage(lastFailedPrompt)}
-                      className="shrink-0 cursor-pointer rounded-md border border-[#E6B3AC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#B42318] transition-colors hover:bg-[#FCE8E5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+                      className="shrink-0 cursor-pointer rounded-md border border-[#E6B3AC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#B42318] transition-colors hover:bg-[#FCE8E5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
                     >
                       重试
                     </button>
@@ -620,8 +620,8 @@ export function AgentDrawer({
         </div>
 
         {/* Input Composer */}
-        <div className="border-t border-stone-200/80 bg-[#F8F6F1] px-4 py-3">
-          <div className="flex items-end gap-2 rounded-xl border border-stone-200/90 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(28,25,23,0.03)] transition-colors focus-within:border-[#1E5643] focus-within:ring-2 focus-within:ring-[#1E5643]/20">
+        <div className="border-t border-black/[0.07] bg-[#F5F6F8] px-4 py-3">
+          <div className="flex items-end gap-2 rounded-xl border border-black/[0.08] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors focus-within:border-[#0071E3] focus-within:ring-2 focus-within:ring-[#0071E3]/20">
             <textarea
               ref={inputRef}
               rows={1}
@@ -638,19 +638,19 @@ export function AgentDrawer({
                   ? "问这封邮件的细节，或让我拟一封回复…"
                   : "问我任何关于你邮箱的事，比如“这周有什么好玩的活动？”…"
               }
-              className="max-h-28 flex-1 resize-none bg-transparent text-[13px] leading-relaxed text-[#1C1917] placeholder:text-stone-400 focus:outline-none"
+              className="max-h-28 flex-1 resize-none bg-transparent text-[13px] leading-relaxed text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none"
             />
             <button
               type="button"
               disabled={streaming || !input.trim()}
               onClick={() => sendMessage(input)}
               aria-label="发送消息"
-              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#1E5643] text-white transition-colors duration-150 hover:bg-[#174435] active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/40"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#0071E3] text-white transition-colors duration-150 hover:bg-[#0062C4] active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-black/[0.07] disabled:text-[#86868B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
             >
               <ArrowUp className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-stone-400">
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-[#86868B]">
             <span>仅本地只读查阅 · 草稿需您亲自确认发送</span>
             <span>Enter 发送 · Shift+Enter 换行</span>
           </div>

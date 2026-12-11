@@ -58,7 +58,7 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
         email_id: dl.email_id,
         kind: "deadline",
         kindLabel: "截止",
-        dotClass: "bg-[#C43B2B]",
+        dotClass: "bg-[#D93025]",
         text: dl.title,
         timeText: dl.deadline || "",
         accountName: dl.account_name,
@@ -73,9 +73,9 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
         email_id: ev.email_id,
         kind: "event",
         kindLabel: "活动",
-        dotClass: "bg-[#C47B1B]",
+        dotClass: "bg-[#C26B0A]",
         text: ev.title,
-        timeText: [ev.time, ev.location].filter(Boolean).join(" · "),
+        timeText: ev.time || "",
         accountName: ev.account_name,
         subject: ev.subject,
       });
@@ -103,17 +103,17 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
 
   return (
     <section
-      aria-label="邮件晨报"
-      className="mb-8 overflow-hidden rounded-xl border border-stone-200/85 bg-white"
+      aria-label="邮件简报"
+      className="mb-7 overflow-hidden rounded-xl border border-black/[0.07] bg-white"
     >
-      {/* Editorial Masthead */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/70 bg-[#F8F6F1] px-5 py-2.5">
+      {/* Crisp Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] bg-[#F5F6F8]/70 px-5 py-2.5">
         <div className="flex items-center gap-4">
           <div className="flex items-baseline gap-2">
-            <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1917]">
+            <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#1D1D1F]">
               {scope === "today" ? "今日简报" : "本周简报"}
             </h2>
-            <span className="text-xs tabular-nums text-stone-400">{formatTodayHeader()}</span>
+            <span className="text-xs tabular-nums text-[#86868B]">{formatTodayHeader()}</span>
           </div>
 
           <div
@@ -126,10 +126,10 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
               role="tab"
               aria-selected={scope === "today"}
               onClick={() => setScope("today")}
-              className={`cursor-pointer border-b-[1.5px] py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+              className={`cursor-pointer border-b-[1.5px] py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                 scope === "today"
-                  ? "border-[#1E5643] font-medium text-[#1C1917]"
-                  : "border-transparent text-stone-400 hover:text-stone-700"
+                  ? "border-[#0071E3] font-medium text-[#1D1D1F]"
+                  : "border-transparent text-[#86868B] hover:text-[#1D1D1F]"
               }`}
             >
               今日
@@ -139,10 +139,10 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
               role="tab"
               aria-selected={scope === "week"}
               onClick={() => setScope("week")}
-              className={`cursor-pointer border-b-[1.5px] py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+              className={`cursor-pointer border-b-[1.5px] py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                 scope === "week"
-                  ? "border-[#1E5643] font-medium text-[#1C1917]"
-                  : "border-transparent text-stone-400 hover:text-stone-700"
+                  ? "border-[#0071E3] font-medium text-[#1D1D1F]"
+                  : "border-transparent text-[#86868B] hover:text-[#1D1D1F]"
               }`}
             >
               本周
@@ -152,7 +152,7 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
 
         <div className="flex items-center gap-1.5">
           {briefing && (
-            <span className="mr-1 hidden text-[11.5px] tabular-nums text-stone-400 sm:inline">
+            <span className="mr-1 hidden text-[11.5px] tabular-nums text-[#86868B] sm:inline">
               {formatGeneratedAt(briefing.generated_at)} 更新 · {briefing.source_email_count} 封有效邮件
             </span>
           )}
@@ -161,7 +161,7 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
             size="sm"
             onClick={() => generateMut.mutate({ scope, accountId })}
             disabled={busy}
-            className="h-6 px-2 text-[11.5px] text-stone-500"
+            className="h-6 px-2 text-[11.5px] text-[#6E6E73]"
           >
             <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>{busy ? "生成中…" : briefing ? "更新" : "生成简报"}</span>
@@ -171,7 +171,7 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
             size="icon"
             onClick={() => setCollapsed((v) => !v)}
             aria-label={collapsed ? "展开简报" : "收起简报"}
-            className="h-6 w-6 text-stone-400"
+            className="h-6 w-6 text-[#86868B]"
           >
             {collapsed ? (
               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -184,16 +184,16 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
 
       {/* Body */}
       {!collapsed && (
-        <div className="px-5 py-4">
+        <div className="px-5 py-3.5">
           {isLoading ? (
             <div className="space-y-2.5 py-1" aria-busy="true" aria-label="正在加载简报">
-              <div className="h-4 w-3/4 animate-pulse rounded bg-stone-100" />
-              <div className="h-3.5 w-full animate-pulse rounded bg-stone-100/80" />
-              <div className="h-3.5 w-5/6 animate-pulse rounded bg-stone-100/80" />
+              <div className="h-4 w-3/4 animate-pulse rounded bg-black/[0.05]" />
+              <div className="h-3.5 w-full animate-pulse rounded bg-black/[0.04]" />
+              <div className="h-3.5 w-5/6 animate-pulse rounded bg-black/[0.04]" />
             </div>
           ) : !briefing ? (
             <div className="flex flex-wrap items-center justify-between gap-3 py-1">
-              <p className="text-[13.5px] text-stone-500">
+              <p className="text-[13.5px] text-[#6E6E73]">
                 汇总{scope === "today" ? "今日" : "本周"}最值得关注的 5 件事，点击任意条目直达原文核验。
               </p>
               <Button
@@ -208,51 +208,51 @@ export function BriefingCard({ accountId, onOpenEmailId }: BriefingCardProps) {
           ) : (
             <div>
               {briefing.headline && (
-                <p className="max-w-[66ch] text-pretty text-[15px] font-semibold leading-relaxed tracking-[-0.01em] text-[#1C1917]">
+                <p className="max-w-[66ch] text-pretty text-[14.5px] font-semibold leading-relaxed tracking-[-0.01em] text-[#1D1D1F]">
                   {briefing.headline}
                 </p>
               )}
 
               {digestRows.length > 0 && (
-                <ul className="mt-3.5 divide-y divide-stone-100 border-t border-stone-100">
+                <ul className="mt-3 divide-y divide-black/[0.05] border-t border-black/[0.05]">
                   {digestRows.map((row) => (
                     <li key={row.email_id}>
                       <button
                         type="button"
                         onClick={() => onOpenEmailId(row.email_id)}
                         title={row.subject ? `查看原文：${row.subject}` : "查看原文"}
-                        className="group flex w-full cursor-pointer items-center justify-between gap-4 py-2.5 text-left transition-colors duration-150 hover:bg-[#FAF9F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E5643]/35"
+                        className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-1.5 py-2 text-left transition-colors duration-150 hover:bg-[#F5F6F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3]/35"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${row.dotClass}`}
                             aria-hidden="true"
                           />
-                          <span className="w-7 shrink-0 text-[11.5px] font-medium text-stone-400">
+                          <span className="w-7 shrink-0 text-[11.5px] font-medium text-[#86868B]">
                             {row.kindLabel}
                           </span>
-                          <span className="truncate text-[13.5px] text-stone-800 group-hover:text-[#1C1917]">
+                          <span className="truncate text-[13.5px] text-[#1D1D1F]">
                             {row.text}
                           </span>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-stone-400">
+                        <div className="flex shrink-0 items-center gap-2.5 text-xs tabular-nums text-[#86868B]">
                           {row.timeText && (
                             <span
                               className={
                                 row.kind === "deadline"
-                                  ? "font-medium text-[#B42318]"
-                                  : "text-stone-500"
+                                  ? "font-medium text-[#D93025]"
+                                  : "text-[#6E6E73]"
                               }
                             >
                               {row.timeText}
                             </span>
                           )}
-                          <span className="hidden text-stone-400 sm:inline">
+                          <span className="hidden text-[#86868B] sm:inline">
                             {row.accountName}
                           </span>
                           <ArrowUpRight
-                            className="h-3.5 w-3.5 text-stone-300 transition-[color,transform] duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#1E5643]"
+                            className="h-3.5 w-3.5 text-black/20 transition-[color,transform] duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#0071E3]"
                             aria-hidden="true"
                           />
                         </div>

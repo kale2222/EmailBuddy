@@ -41,14 +41,14 @@ export function DraftCard({ draft, disabled, onChangeTone }: DraftCardProps) {
   )}&body=${encodeURIComponent(draft.body || "")}`;
 
   return (
-    <div className="mt-2.5 overflow-hidden rounded-xl border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+    <div className="mt-2.5 overflow-hidden rounded-xl border border-black/[0.08] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/75 bg-[#F8F6F1] px-3.5 py-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-[#1C1917]">
-          <Mail className="h-3.5 w-3.5 text-[#1E5643]" aria-hidden="true" />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.07] bg-[#F5F6F8] px-3.5 py-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-[#1D1D1F]">
+          <Mail className="h-3.5 w-3.5 text-[#0071E3]" aria-hidden="true" />
           <span>回复草稿</span>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border border-stone-200/80 bg-[#F5F3EE] p-0.5 text-[11px]">
+        <div className="flex items-center gap-1 rounded-lg border border-black/[0.07] bg-[#F5F6F8] p-0.5 text-[11px]">
           {TONE_OPTIONS.map((t) => {
             const active = draft.tone === t.key;
             return (
@@ -57,10 +57,10 @@ export function DraftCard({ draft, disabled, onChangeTone }: DraftCardProps) {
                 type="button"
                 disabled={disabled || active}
                 onClick={() => onChangeTone(t.key)}
-                className={`cursor-pointer rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 disabled:cursor-default ${
+                className={`cursor-pointer rounded-md px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 disabled:cursor-default ${
                   active
-                    ? "bg-white font-medium text-[#1C1917] shadow-2xs"
-                    : "text-stone-500 hover:text-[#1C1917]"
+                    ? "bg-white font-medium text-[#1D1D1F] shadow-2xs"
+                    : "text-[#6E6E73] hover:text-[#1D1D1F]"
                 }`}
               >
                 {t.label}
@@ -71,52 +71,52 @@ export function DraftCard({ draft, disabled, onChangeTone }: DraftCardProps) {
       </div>
 
       {/* Meta */}
-      <div className="space-y-1 border-b border-stone-100 px-3.5 py-2 text-[11.5px] text-stone-500">
+      <div className="space-y-1 border-b border-black/[0.05] px-3.5 py-2 text-[11.5px] text-[#6E6E73]">
         {(draft.to_name || draft.to_email) && (
           <div className="truncate">
             收件人：
-            <span className="text-stone-800">
+            <span className="text-[#1D1D1F]">
               {draft.to_name ? `${draft.to_name} ` : ""}
               {draft.to_email ? `<${draft.to_email}>` : ""}
             </span>
           </div>
         )}
         <div className="truncate">
-          主题：<span className="font-medium text-[#1C1917]">{draft.subject}</span>
+          主题：<span className="font-medium text-[#1D1D1F]">{draft.subject}</span>
         </div>
       </div>
 
       {/* Body */}
       <div className="px-3.5 py-3">
-        <pre className="whitespace-pre-wrap font-sans text-[13px] leading-[1.7] text-[#292524]">
+        <pre className="whitespace-pre-wrap font-sans text-[13px] leading-[1.7] text-[#1D1D1F]">
           {draft.body}
         </pre>
       </div>
 
       {/* Footer Actions */}
-      <div className="flex items-center justify-between gap-2 border-t border-stone-100 bg-[#FCFBF9] px-3.5 py-2">
-        <span className="text-[11px] text-stone-400">仅生成草稿，不会自动发送</span>
+      <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#FFFFFF] px-3.5 py-2">
+        <span className="text-[11px] text-[#86868B]">仅生成草稿，不会自动发送</span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#1C1917] transition-colors duration-150 hover:bg-[#F5F3EE] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#1D1D1F] transition-colors duration-150 hover:bg-[#F5F6F8] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-[#1E5643]" aria-hidden="true" />
-                <span className="text-[#1E5643]">已复制</span>
+                <Check className="h-3 w-3 text-[#0071E3]" aria-hidden="true" />
+                <span className="text-[#0071E3]">已复制</span>
               </>
             ) : (
               <>
-                <Copy className="h-3 w-3 text-stone-500" aria-hidden="true" />
+                <Copy className="h-3 w-3 text-[#6E6E73]" aria-hidden="true" />
                 <span>复制正文</span>
               </>
             )}
           </button>
           <a
             href={mailtoHref}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#1E5643] px-2.5 py-1 text-[11.5px] font-medium text-white transition-colors duration-150 hover:bg-[#174435] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#0071E3] px-2.5 py-1 text-[11.5px] font-medium text-white transition-colors duration-150 hover:bg-[#0062C4] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
           >
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
             <span>打开邮件客户端</span>

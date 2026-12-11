@@ -8,15 +8,15 @@ export function EmailBuddyMark({ className = "h-6 w-6" }: { className?: string }
       aria-hidden="true"
       className={className}
     >
-      <rect width="28" height="28" rx="7" fill="#1E5643" />
+      <rect width="28" height="28" rx="7" fill="#0071E3" />
       <path
         d="M6.5 9.75C6.5 8.7835 7.2835 8 8.25 8H19.75C20.7165 8 21.5 8.7835 21.5 9.75V18.25C21.5 19.2165 20.7165 20 19.75 20H8.25C7.2835 20 6.5 19.2165 6.5 18.25V9.75Z"
-        stroke="#FCFBF9"
+        stroke="#FFFFFF"
         strokeWidth="1.6"
       />
       <path
         d="M7.5 9.5L14 14.5L20.5 9.5"
-        stroke="#FCFBF9"
+        stroke="#FFFFFF"
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -85,16 +85,16 @@ export function MailboxIcon({
   if (email.endsWith(".edu.cn") || email.endsWith(".edu")) {
     return (
       <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
-        <rect x="2" y="3.5" width="16" height="13" rx="2.5" fill="#ECF5F1" stroke="#BFE0D2" />
+        <rect x="2" y="3.5" width="16" height="13" rx="2.5" fill="#EEF5FF" stroke="#C5DDFC" />
         <path
           d="M10 6.5L15 9L10 11.5L5 9L10 6.5Z"
-          stroke="#1E5643"
+          stroke="#0071E3"
           strokeWidth="1.35"
           strokeLinejoin="round"
         />
         <path
           d="M7 10.3V12.8C7 13.3 8.3 14 10 14C11.7 14 13 13.3 13 12.8V10.3"
-          stroke="#1E5643"
+          stroke="#0071E3"
           strokeWidth="1.35"
           strokeLinecap="round"
         />
@@ -134,7 +134,7 @@ export function MailboxIcon({
 
   return (
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
-      <rect x="2" y="3.5" width="16" height="13" rx="2.5" fill="#F5F3EE" stroke="#D6D3D1" />
+      <rect x="2" y="3.5" width="16" height="13" rx="2.5" fill="#F5F6F8" stroke="#D6D3D1" />
       <path
         d="M4 6.5L10 11L16 6.5"
         stroke="#57534E"

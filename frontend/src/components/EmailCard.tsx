@@ -6,7 +6,6 @@ import {
   ArrowRightLeft,
   Check,
   Clock,
-  MapPin,
   MessagesSquare,
   Paperclip,
   Star,
@@ -24,17 +23,17 @@ interface EmailCardProps {
 }
 
 const DOT_MAP: Record<EmailCategory, string> = {
-  action_required: "bg-[#C43B2B]",
-  event_opportunity: "bg-[#C47B1B]",
+  action_required: "bg-[#D93025]",
+  event_opportunity: "bg-[#C26B0A]",
   fyi: "bg-[#3B6E8C]",
-  noise: "bg-stone-400",
+  noise: "bg-[#98989F]",
 };
 
 const CATEGORY_OPTIONS: Array<{ value: EmailCategory; label: string; dot: string }> = [
-  { value: "action_required", label: "待办与截止", dot: "bg-[#C43B2B]" },
-  { value: "event_opportunity", label: "活动与机会", dot: "bg-[#C47B1B]" },
+  { value: "action_required", label: "待办与截止", dot: "bg-[#D93025]" },
+  { value: "event_opportunity", label: "活动与机会", dot: "bg-[#C26B0A]" },
   { value: "fyi", label: "值得了解", dot: "bg-[#3B6E8C]" },
-  { value: "noise", label: "已过滤噪音", dot: "bg-stone-400" },
+  { value: "noise", label: "已过滤噪音", dot: "bg-[#98989F]" },
 ];
 
 function formatTime(iso: string): string {
@@ -115,67 +114,67 @@ export function EmailCard({
     <article
       data-email-id={email.id}
       aria-selected={selected}
-      className={`group relative px-4 py-3.5 transition-colors duration-150 ${
+      className={`group relative px-4 py-3 transition-colors duration-150 ${
         selected
-          ? "bg-[#EFECE4]/80"
+          ? "bg-[#EEF5FF]"
           : email.is_handled
-            ? "bg-white/60 hover:bg-[#F8F6F1]"
-            : "bg-white hover:bg-[#FAF9F6]"
+            ? "bg-white hover:bg-[#F5F6F8]/70"
+            : "bg-white hover:bg-[#F5F6F8]/80"
       }`}
     >
       <div className="flex items-start justify-between gap-4">
-        {/* Main clickable row surface */}
+        {/* Main clickable row surface (ultra-clean Apple Mail density) */}
         <button
           type="button"
           onClick={() => onOpen(email)}
-          className={`min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
-            email.is_handled ? "opacity-55" : isExpired ? "opacity-75" : ""
+          className={`min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white ${
+            email.is_handled ? "opacity-50" : isExpired ? "opacity-75" : ""
           }`}
         >
-          {/* Row 1: Quiet sender + account + timestamp */}
-          <div className="flex items-center gap-2 text-xs text-stone-500">
+          {/* Row 1: Quiet sender + account */}
+          <div className="flex items-center gap-2 text-xs text-[#6E6E73]">
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
               aria-hidden="true"
             />
-            <span className="truncate font-medium text-stone-700">
+            <span className="truncate font-medium text-[#1D1D1F]">
               {email.sender_name || email.sender_email}
             </span>
             {isVip && (
-              <span className="shrink-0 rounded bg-[#FDF6EC] px-1.5 py-px text-[10px] font-semibold tracking-wide text-[#9A560A] ring-1 ring-inset ring-[#E9CFA8]/80">
+              <span className="shrink-0 rounded bg-[#FFF7EB] px-1.5 py-px text-[10px] font-semibold tracking-wide text-[#9A560A] ring-1 ring-inset ring-[#F3D7AC]/80">
                 VIP
               </span>
             )}
-            <span className="text-stone-300" aria-hidden="true">
+            <span className="text-black/15" aria-hidden="true">
               ·
             </span>
-            <span className="shrink-0 text-[11.5px] text-stone-400">{email.account_name}</span>
+            <span className="shrink-0 text-[11.5px] text-[#86868B]">{email.account_name}</span>
             {(email.thread_count ?? 1) > 1 && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums text-stone-400">
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums text-[#86868B]">
                 <MessagesSquare className="h-2.5 w-2.5" aria-hidden="true" />
                 {email.thread_count}
               </span>
             )}
             {email.has_attachments && (
               <Paperclip
-                className="h-3 w-3 shrink-0 text-stone-400"
+                className="h-3 w-3 shrink-0 text-[#86868B]"
                 aria-label="含附件"
               />
             )}
           </div>
 
           {/* Row 2: Crisp headline (AI summary or subject) */}
-          <h3 className="mt-1 text-[14.5px] font-medium leading-snug tracking-[-0.005em] text-[#1C1917]">
+          <h3 className="mt-1 text-[14px] font-medium leading-snug tracking-[-0.005em] text-[#1D1D1F]">
             {analysis ? analysis.summary : email.subject}
           </h3>
 
-          {/* Row 3: Original subject + minimal actionable time/location signal */}
+          {/* Row 3: Quiet original subject + at most 1 key time anchor (location lives in drawer) */}
           {analysis ? (
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-              <span className="max-w-[52ch] truncate text-stone-400">{email.subject}</span>
+              <span className="max-w-[54ch] truncate text-[#86868B]">{email.subject}</span>
 
               {isExpiredUnhandledAction && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#FFF4E8] px-1.5 py-0.5 text-[11px] font-medium text-[#B54708] ring-1 ring-inset ring-[#F6D0A7]/90">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#FFF5EB] px-1.5 py-0.5 text-[11px] font-medium text-[#B54708] ring-1 ring-inset ring-[#F6D0A7]/90">
                   <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                   已过时间 · 待确认
                 </span>
@@ -185,10 +184,10 @@ export function EmailCard({
                 <span
                   className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
                     timeStatus.kind === "expired"
-                      ? "bg-stone-100 text-stone-400 line-through"
+                      ? "bg-[#F2F3F6] text-[#86868B] line-through"
                       : timeStatus.kind === "urgent"
-                        ? "bg-[#FEF2F0] text-[#B42318] ring-1 ring-inset ring-[#F5C6BE]/90"
-                        : "bg-[#FDF6EC] text-[#9A560A] ring-1 ring-inset ring-[#E9CFA8]/80"
+                        ? "bg-[#FFF2F1] text-[#C5221F] ring-1 ring-inset ring-[#F8C8C4]/90"
+                        : "bg-[#FFF7EB] text-[#9A560A] ring-1 ring-inset ring-[#F3D7AC]/80"
                   }`}
                 >
                   <Clock className="h-3 w-3" aria-hidden="true" />
@@ -196,13 +195,6 @@ export function EmailCard({
                   {timeStatus.kind === "urgent" && timeStatus.badgeText && (
                     <span className="font-semibold">· {timeStatus.badgeText}</span>
                   )}
-                </span>
-              )}
-
-              {analysis.event_location && (
-                <span className="inline-flex max-w-[26ch] items-center gap-1 truncate text-[11.5px] text-stone-400">
-                  <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{analysis.event_location}</span>
                 </span>
               )}
             </div>
@@ -220,12 +212,12 @@ export function EmailCard({
 
         {/* Right column: Timestamp at rest, crisp quick actions on hover/focus */}
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="text-[11.5px] tabular-nums text-stone-400">
+          <span className="text-[11.5px] tabular-nums text-[#86868B]">
             {formatTime(email.received_at)}
           </span>
 
           <div
-            className={`flex items-center gap-0.5 rounded-lg border border-stone-200/80 bg-[#FCFBF9] p-0.5 transition-opacity duration-150 ${
+            className={`flex items-center gap-0.5 rounded-lg border border-black/[0.08] bg-white p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-opacity duration-150 ${
               menuOpen || email.is_starred || email.is_handled || selected
                 ? "opacity-100"
                 : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"
@@ -239,7 +231,7 @@ export function EmailCard({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               title="修改分类"
-              className="cursor-pointer rounded-md p-1 text-stone-400 transition-colors hover:bg-stone-200/60 hover:text-[#1C1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35"
+              className="cursor-pointer rounded-md p-1 text-[#86868B] transition-colors hover:bg-black/[0.05] hover:text-[#1D1D1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35"
             >
               <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -249,14 +241,14 @@ export function EmailCard({
               onClick={() => onToggleStarred(email)}
               aria-label={email.is_starred ? "取消收藏" : "收藏邮件"}
               title={email.is_starred ? "取消收藏 (s)" : "收藏 (s)"}
-              className={`cursor-pointer rounded-md p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+              className={`cursor-pointer rounded-md p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                 email.is_starred
-                  ? "text-[#C47B1B] hover:bg-[#FDF6EC]"
-                  : "text-stone-400 hover:bg-stone-200/60 hover:text-[#1C1917]"
+                  ? "text-[#C26B0A] hover:bg-[#FFF7EB]"
+                  : "text-[#86868B] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
               }`}
             >
               <Star
-                className={`h-3.5 w-3.5 ${email.is_starred ? "fill-[#C47B1B]" : ""}`}
+                className={`h-3.5 w-3.5 ${email.is_starred ? "fill-[#C26B0A]" : ""}`}
                 aria-hidden="true"
               />
             </button>
@@ -266,10 +258,10 @@ export function EmailCard({
               onClick={() => onToggleHandled(email)}
               aria-label={email.is_handled ? "取消已处理" : "标记已处理"}
               title={email.is_handled ? "取消已处理 (e)" : "标记已处理 (e)"}
-              className={`cursor-pointer rounded-md p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+              className={`cursor-pointer rounded-md p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                 email.is_handled
-                  ? "bg-[#ECF5F1] text-[#1E5643]"
-                  : "text-stone-400 hover:bg-stone-200/60 hover:text-[#1E5643]"
+                  ? "bg-[#EEF8F1] text-[#188038]"
+                  : "text-[#86868B] hover:bg-black/[0.05] hover:text-[#188038]"
               }`}
             >
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -278,7 +270,7 @@ export function EmailCard({
         </div>
       </div>
 
-      {/* Portal Category Popover (never clipped by overflow ancestors) */}
+      {/* Portal Category Popover */}
       {menuOpen &&
         createPortal(
           <div
@@ -286,9 +278,9 @@ export function EmailCard({
             role="menu"
             aria-label="移动到分类"
             style={{ top: menuPos.top, left: menuPos.left }}
-            className="fixed z-50 w-40 rounded-xl border border-stone-200/90 bg-white p-1 shadow-[0_12px_32px_rgba(28,25,23,0.12)]"
+            className="fixed z-50 w-40 rounded-xl border border-black/[0.08] bg-white p-1 shadow-[0_12px_32px_rgba(0,0,0,0.12)]"
           >
-            <div className="px-2 py-1 text-[10.5px] font-medium text-stone-400">移至分类</div>
+            <div className="px-2 py-1 text-[10.5px] font-medium text-[#86868B]">移至分类</div>
             {CATEGORY_OPTIONS.map((opt) => {
               const active = analysis?.category === opt.value;
               return (
@@ -301,17 +293,17 @@ export function EmailCard({
                     setMenuOpen(false);
                     if (!active) onCorrectCategory(email, opt.value);
                   }}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E5643]/35 ${
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 ${
                     active
-                      ? "bg-[#F5F3EE] font-medium text-[#1C1917]"
-                      : "text-stone-700 hover:bg-[#FAF9F6]"
+                      ? "bg-[#EEF5FF] font-medium text-[#0071E3]"
+                      : "text-[#1D1D1F] hover:bg-[#F5F6F8]"
                   }`}
                 >
                   <span className="flex items-center gap-2">
                     <span className={`h-1.5 w-1.5 rounded-full ${opt.dot}`} aria-hidden="true" />
                     <span>{opt.label}</span>
                   </span>
-                  {active && <Check className="h-3 w-3 text-[#1E5643]" aria-hidden="true" />}
+                  {active && <Check className="h-3 w-3 text-[#0071E3]" aria-hidden="true" />}
                 </button>
               );
             })}
