@@ -12,7 +12,8 @@ import time
 from datetime import datetime
 from typing import Any
 
-from openai import OpenAI
+import httpx
+from openai import BadRequestError, OpenAI
 
 from app.agent.context import wrap_untrusted_email_content
 from app.agent.schemas import EmailAnalysisResult
@@ -149,14 +150,17 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
 class EmailAnalyzer:
     """Stateless OpenAI-compatible email triage analyzer with retry & strict schema validation."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 35.0) -> None:
+    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 45.0) -> None:
         self.base_url = base_url.strip()
         self.api_key = api_key.strip() or "ollama"
         self.model = model.strip()
         self.client = OpenAI(
             base_url=self.base_url,
             api_key=self.api_key,
-            timeout=timeout,
+            max_retries=1,
+            http_client=httpx.Client(
+                timeout=httpx.Timeout(connect=15.0, read=timeout, write=15.0, pool=15.0)
+            ),
         )
 
     def test_connection(self) -> tuple[bool, str]:
@@ -218,13 +222,13 @@ class EmailAnalyzer:
                     ],
                     "temperature": 0.1,
                 }
-                # Request JSON mode when supported; fall back gracefully if a provider rejects it.
+                # Request JSON mode when supported; fall back only when provider rejects response_format (HTTP 400).
                 try:
                     resp = self.client.chat.completions.create(
                         **kwargs,
                         response_format={"type": "json_object"},
                     )
-                except Exception:
+                except BadRequestError:
                     resp = self.client.chat.completions.create(**kwargs)
 
                 raw_content = resp.choices[0].message.content or ""
@@ -248,4 +252,4 @@ class EmailAnalyzer:
                 if attempt < max_retries:
                     time.sleep(0.8 * (2**attempt))
 
-        raise RuntimeError(f"AI 分析失败（已重试 {max_retries} 次）：{last_error}")
+        raise RuntimeError(f"模型请求异常（已重试 {max_retries} 次）：{last_error}")

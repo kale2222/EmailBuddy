@@ -203,7 +203,9 @@ export function EmailCard({
               <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {email.analysis_status === "failed"
-                  ? `AI 分析失败：${email.analysis_error || "请检查模型配置"}`
+                  ? (email.analysis_error || "请检查模型配置").replace(/^AI\s*分析失败[：:]\s*/, "")
+                    ? `AI 分析失败：${(email.analysis_error || "请检查模型配置").replace(/^AI\s*分析失败[：:]\s*/, "")}`
+                    : "AI 分析失败：请检查模型配置"
                   : "等待 AI 分析…"}
               </span>
             </p>

@@ -69,7 +69,7 @@ class SyncJobManager:
         *,
         account_id: int | None = None,
         days: int | None = None,
-        retry_failed: bool = False,
+        retry_failed: bool = True,
         silent: bool = False,
     ) -> tuple[dict[str, Any], bool]:
         """Start a background sync+analyze job, or return the currently running job."""

@@ -946,17 +946,28 @@ export default function App() {
 
                     {unanalyzedEmails.length > 0 && (
                       <section>
-                        <div className="mb-2.5 flex items-center gap-2 px-0.5">
-                          <span
-                            className="h-2 w-2 rounded-full bg-[#DD5B00]"
-                            aria-hidden="true"
-                          />
-                          <h2 className="text-[13.5px] font-semibold text-[#31302E]">
-                            待分析 / 分析失败
-                          </h2>
-                          <span className="text-xs tabular-nums text-[#A39E98]">
-                            {unanalyzedEmails.length}
-                          </span>
+                        <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-2 w-2 rounded-full bg-[#DD5B00]"
+                              aria-hidden="true"
+                            />
+                            <h2 className="text-[13.5px] font-semibold text-[#31302E]">
+                              待分析 / 分析失败
+                            </h2>
+                            <span className="text-xs tabular-nums text-[#A39E98]">
+                              {unanalyzedEmails.length}
+                            </span>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isRunning}
+                            onClick={() => startReanalyze({ forceAll: false })}
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            重试失败邮件
+                          </Button>
                         </div>
                         {renderEmailListGroup(unanalyzedEmails)}
                       </section>

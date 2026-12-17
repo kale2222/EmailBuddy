@@ -293,8 +293,8 @@ def analyze_pending_emails(
             )
         return ok_count, fail_count, reason
 
-    # Adaptive concurrency: 16 workers for cloud APIs (DeepSeek/OpenAI/Qwen), 2 for local Ollama.
-    effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 16)
+    # Adaptive concurrency: 6 workers for cloud APIs (stable behind local proxies), 2 for local Ollama.
+    effective_workers = max_workers if max_workers is not None else (2 if is_local_ollama else 6)
     analyzer = EmailAnalyzer(base_url=base_url, api_key=api_key, model=model)
     item_by_id = {item["id"]: item for item in llm_items}
 
@@ -459,7 +459,7 @@ def run_sync_and_analyze(
     database: Database = db,
     account_id: int | None = None,
     days: int | None = None,
-    retry_failed: bool = False,
+    retry_failed: bool = True,
     on_progress: ProgressCallback | None = None,
 ) -> SyncAndAnalyzeResult:
     result = SyncAndAnalyzeResult()
