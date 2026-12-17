@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import secrets
 import sqlite3
 from urllib.parse import urlencode
@@ -28,7 +29,7 @@ account_repo = AccountRepository()
 settings_repo = SettingsRepository()
 
 GMAIL_CALLBACK_URI = "http://127.0.0.1:8000/api/accounts/gmail/oauth/callback"
-FRONTEND_ORIGIN = "http://127.0.0.1:5173"
+FRONTEND_ORIGIN = os.getenv("EMAILBUDDY_FRONTEND_ORIGIN", "http://127.0.0.1:5173")
 
 # Ephemeral CSRF state store for local OAuth2 handshake
 _oauth_states: dict[str, str] = {}

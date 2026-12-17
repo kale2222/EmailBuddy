@@ -21,9 +21,17 @@ cd backend && uv sync
 # 2. 安装前端依赖
 cd ../frontend && npm install
 
-# 3. 一键启动前后端（前端 http://127.0.0.1:5173，后端 http://127.0.0.1:8000）
+# 3. 一键启动开发模式（前端 http://127.0.0.1:5173，后端 http://127.0.0.1:8000）
 cd .. && ./scripts/dev.sh
 ```
+
+### macOS 一键安装桌面 App（推荐日常使用）
+
+```bash
+./scripts/install_mac_app.sh
+```
+
+安装完成后，在「应用程序」或 Spotlight（`⌘ + Space` 搜索 `EmailBuddy`）即可一键启动独立桌面窗口，也可以直接拖进 Dock 栏。采用按需启动模式（点击 App 才拉起本地单进程后端，无需开启开机常驻）；如需手动停止本地后端，运行 `./scripts/stop_server.sh`。
 
 启动后在浏览器打开 `http://127.0.0.1:5173`，点击右上角「设置」添加邮箱账户并配置 OpenAI 兼容模型（如 DeepSeek / OpenAI / 本地 Ollama）即可开始使用。
 

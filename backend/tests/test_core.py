@@ -675,7 +675,7 @@ def test_v11_api_endpoints() -> None:
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
-        assert r_health.json()["version"] == "2.0.0"
+        assert r_health.json()["version"] == "2.1.0"
         assert r_health.json()["gmail_oauth"] is True
         assert r_health.json()["agent_enabled"] is True
 

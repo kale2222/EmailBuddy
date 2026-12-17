@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.accounts import router as accounts_router
 from app.api.agent import router as agent_router
@@ -47,6 +49,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -82,8 +86,37 @@ def stream_global_events() -> StreamingResponse:
 def health() -> dict:
     return {
         "status": "ok",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "readonly_imap": True,
         "gmail_oauth": True,
         "agent_enabled": True,
     }
+
+
+# Single-process static frontend hosting (used by EmailBuddy.app and production builds)
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if (_FRONTEND_DIST / "assets").is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(_FRONTEND_DIST / "assets")),
+        name="frontend-assets",
+    )
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend_spa(full_path: str = ""):
+    """Serve built frontend SPA when frontend/dist exists; never shadow /api/*."""
+    if full_path.startswith("api/") or full_path == "api":
+        raise HTTPException(status_code=404, detail="Not Found")
+    index_file = _FRONTEND_DIST / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend bundle not built yet. Run `cd frontend && npm run build`.",
+        )
+    if full_path:
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if str(candidate).startswith(str(_FRONTEND_DIST.resolve())) and candidate.is_file():
+            return FileResponse(candidate)
+    return FileResponse(index_file)
