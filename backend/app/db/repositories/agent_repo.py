@@ -9,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
-from app.db.fts_tokenizer import build_fts_match_query
+from app.db.fts_tokenizer import build_fts_match_query, build_fts_multi_match_query
+from app.db.vector_store import EmbedFn, fuse_rrf, sync_email_vectors, vector_search_ids
 
 CS_TECH_RE = re.compile(
     r"(计算机|人工智能|大模型|智能体|算法|机器学习|深度学习|自然语言|高性能计算|软件工程|数据科学|网络安全|算力|芯片|\bAI\b|\bLLM\b|\bAgent\b|\bComputing\b|\bComputer\b)",
@@ -193,15 +194,23 @@ class AgentRepository:
         self,
         *,
         query: str = "",
+        queries: list[str] | None = None,
+        sender: str | None = None,
         days: int = 30,
         category: str | None = None,
         account_name: str | None = None,
         include_noise: bool = False,
         limit: int = 10,
+        use_vector: bool = True,
+        embed_fn: EmbedFn | None = None,
     ) -> list[dict[str, Any]]:
-        """Search emails via SQLite FTS5 trigram + LIKE fallback and return compact metadata only."""
+        """Shortwave-style hybrid search: metadata filters + FTS5 BM25 + sqlite-vec cosine + RRF."""
         eff_limit = max(1, min(int(limit or 10), 20))
         q = (query or "").strip()
+        all_queries = [x.strip() for x in (queries or []) if x and x.strip()]
+        if q and q not in all_queries:
+            all_queries.insert(0, q)
+        primary_query = q or (all_queries[0] if all_queries else "")
 
         clauses: list[str] = []
         params: list[Any] = []
@@ -209,6 +218,10 @@ class AgentRepository:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
             clauses.append("e.received_at >= ?")
             params.append(cutoff)
+        if sender and sender.strip():
+            s_like = f"%{sender.strip()}%"
+            clauses.append("(e.sender_name LIKE ? OR e.sender_email LIKE ?)")
+            params.extend([s_like, s_like])
         if category and category in {"action_required", "event_opportunity", "fyi", "noise"}:
             clauses.append("ea.category = ?")
             params.append(category)
@@ -218,92 +231,8 @@ class AgentRepository:
             clauses.append("a.name LIKE ?")
             params.append(f"%{account_name.strip()}%")
 
-        rows: list[sqlite3.Row] = []
-        seg_expr = build_fts_match_query(q)
-        fts_expr = _escape_fts_trigram(q)
-
-        with self.db.connect() as conn:
-            # 1. Primary path: jieba-segmented FTS5 + weighted BM25 (handles 2-char CJK & mixed queries)
-            if seg_expr:
-                try:
-                    seg_clauses = ["emails_fts_seg MATCH ?"] + clauses
-                    seg_params = [seg_expr] + params + [eff_limit]
-                    rows = conn.execute(
-                        f"""
-                        SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
-                               e.snippet, e.is_handled, a.name AS account_name,
-                               ea.category, ea.event_subtype, ea.summary, ea.event_time,
-                               ea.event_end_at, ea.event_location, ea.relevance_score
-                        FROM emails_fts_seg
-                        JOIN emails e ON e.id = emails_fts_seg.rowid
-                        JOIN accounts a ON a.id = e.account_id
-                        LEFT JOIN email_analyses ea ON ea.email_id = e.id
-                        WHERE {' AND '.join(seg_clauses)}
-                        ORDER BY bm25(emails_fts_seg, 0.0, 4.0, 2.0, 1.0, 3.0) ASC, e.received_at DESC
-                        LIMIT ?
-                        """,
-                        seg_params,
-                    ).fetchall()
-                except sqlite3.OperationalError:
-                    rows = []
-
-            # 2. Secondary path: trigram FTS5 for rare substrings (>= 3 chars)
-            if not rows and fts_expr:
-                try:
-                    fts_clauses = ["emails_fts MATCH ?"] + clauses
-                    fts_params = [fts_expr] + params + [eff_limit]
-                    rows = conn.execute(
-                        f"""
-                        SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
-                               e.snippet, e.is_handled, a.name AS account_name,
-                               ea.category, ea.event_subtype, ea.summary, ea.event_time,
-                               ea.event_end_at, ea.event_location, ea.relevance_score
-                        FROM emails_fts
-                        JOIN emails e ON e.id = emails_fts.rowid
-                        JOIN accounts a ON a.id = e.account_id
-                        LEFT JOIN email_analyses ea ON ea.email_id = e.id
-                        WHERE {' AND '.join(fts_clauses)}
-                        ORDER BY bm25(emails_fts) ASC, e.received_at DESC
-                        LIMIT ?
-                        """,
-                        fts_params,
-                    ).fetchall()
-                except sqlite3.OperationalError:
-                    rows = []
-
-            # Short CJK/ASCII terms (<3 chars like "AI", "封楼") or zero FTS hits fall back to LIKE
-            if not rows:
-                like_clauses = list(clauses)
-                like_params = list(params)
-                if q:
-                    tokens = [t for t in re.split(r"\s+", q) if t][:4]
-                    for tok in tokens:
-                        like = f"%{tok}%"
-                        like_clauses.append(
-                            "(e.subject LIKE ? OR e.sender_name LIKE ? OR e.sender_email LIKE ? "
-                            "OR e.body_text LIKE ? OR COALESCE(ea.summary, '') LIKE ?)"
-                        )
-                        like_params.extend([like, like, like, like, like])
-                where_sql = f"WHERE {' AND '.join(like_clauses)}" if like_clauses else ""
-                like_params.append(eff_limit)
-                rows = conn.execute(
-                    f"""
-                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
-                           e.snippet, e.is_handled, a.name AS account_name,
-                           ea.category, ea.event_subtype, ea.summary, ea.event_time,
-                           ea.event_end_at, ea.event_location, ea.relevance_score
-                    FROM emails e
-                    JOIN accounts a ON a.id = e.account_id
-                    LEFT JOIN email_analyses ea ON ea.email_id = e.id
-                    {where_sql}
-                    ORDER BY e.received_at DESC
-                    LIMIT ?
-                    """,
-                    like_params,
-                ).fetchall()
-
-        return [
-            {
+        def _serialize(r: sqlite3.Row, match_source: str = "lexical") -> dict[str, Any]:
+            return {
                 "email_id": r["id"],
                 "account_name": r["account_name"],
                 "subject": r["subject"],
@@ -318,9 +247,168 @@ class AgentRepository:
                 "event_end_at": r["event_end_at"],
                 "event_location": r["event_location"],
                 "relevance_score": r["relevance_score"] if r["relevance_score"] is not None else 3,
+                "match_source": match_source,
             }
-            for r in rows
-        ]
+
+        with self.db.connect() as conn:
+            # If no text query provided, return metadata-filtered recent emails directly
+            if not all_queries:
+                where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+                rows = conn.execute(
+                    f"""
+                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                           e.snippet, e.is_handled, a.name AS account_name,
+                           ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                           ea.event_end_at, ea.event_location, ea.relevance_score
+                    FROM emails e
+                    JOIN accounts a ON a.id = e.account_id
+                    LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                    {where_sql}
+                    ORDER BY e.received_at DESC
+                    LIMIT ?
+                    """,
+                    params + [eff_limit],
+                ).fetchall()
+                return [_serialize(r, "filter") for r in rows]
+
+            cand_limit = max(eff_limit * 4, 24)
+            lexical_rows: list[sqlite3.Row] = []
+
+            # Stage 2A: Lexical Path (jieba + English-stemmed FTS5 BM25 across all bilingual queries)
+            seg_expr = (
+                build_fts_multi_match_query(all_queries)
+                if len(all_queries) > 1
+                else build_fts_match_query(primary_query)
+            )
+            if seg_expr:
+                try:
+                    seg_clauses = ["emails_fts_seg MATCH ?"] + clauses
+                    lexical_rows = conn.execute(
+                        f"""
+                        SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                               e.snippet, e.is_handled, a.name AS account_name,
+                               ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                               ea.event_end_at, ea.event_location, ea.relevance_score
+                        FROM emails_fts_seg
+                        JOIN emails e ON e.id = emails_fts_seg.rowid
+                        JOIN accounts a ON a.id = e.account_id
+                        LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                        WHERE {' AND '.join(seg_clauses)}
+                        ORDER BY bm25(emails_fts_seg, 0.0, 4.0, 2.0, 1.0, 3.0) ASC, e.received_at DESC
+                        LIMIT ?
+                        """,
+                        [seg_expr] + params + [cand_limit],
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    lexical_rows = []
+
+            # Secondary lexical path: trigram FTS5 for rare substrings (>= 3 chars)
+            if not lexical_rows:
+                fts_expr = _escape_fts_trigram(primary_query)
+                if fts_expr:
+                    try:
+                        fts_clauses = ["emails_fts MATCH ?"] + clauses
+                        lexical_rows = conn.execute(
+                            f"""
+                            SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                                   e.snippet, e.is_handled, a.name AS account_name,
+                                   ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                                   ea.event_end_at, ea.event_location, ea.relevance_score
+                            FROM emails_fts
+                            JOIN emails e ON e.id = emails_fts.rowid
+                            JOIN accounts a ON a.id = e.account_id
+                            LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                            WHERE {' AND '.join(fts_clauses)}
+                            ORDER BY bm25(emails_fts) ASC, e.received_at DESC
+                            LIMIT ?
+                            """,
+                            [fts_expr] + params + [cand_limit],
+                        ).fetchall()
+                    except sqlite3.OperationalError:
+                        lexical_rows = []
+
+            # Tertiary lexical path: LIKE fallback for short terms / exact codes
+            if not lexical_rows:
+                like_clauses = list(clauses)
+                like_params = list(params)
+                tokens = [t for t in re.split(r"\s+", primary_query) if t][:4]
+                for tok in tokens:
+                    like = f"%{tok}%"
+                    like_clauses.append(
+                        "(e.subject LIKE ? OR e.sender_name LIKE ? OR e.sender_email LIKE ? "
+                        "OR e.body_text LIKE ? OR COALESCE(ea.summary, '') LIKE ?)"
+                    )
+                    like_params.extend([like, like, like, like, like])
+                where_sql = f"WHERE {' AND '.join(like_clauses)}" if like_clauses else ""
+                lexical_rows = conn.execute(
+                    f"""
+                    SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                           e.snippet, e.is_handled, a.name AS account_name,
+                           ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                           ea.event_end_at, ea.event_location, ea.relevance_score
+                    FROM emails e
+                    JOIN accounts a ON a.id = e.account_id
+                    LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                    {where_sql}
+                    ORDER BY e.received_at DESC
+                    LIMIT ?
+                    """,
+                    like_params + [cand_limit],
+                ).fetchall()
+
+            row_by_id: dict[int, sqlite3.Row] = {int(r["id"]): r for r in lexical_rows}
+            lexical_ids: list[int] = [int(r["id"]) for r in lexical_rows]
+
+            # Stage 2B: Semantic Vector Path (sqlite-vec cosine similarity, multilingual)
+            semantic_ids: list[int] = []
+            if use_vector:
+                # Lazily backfill any unindexed emails so vector search stays fresh
+                sync_email_vectors(conn, limit=120, embed_fn=embed_fn)
+                vec_query = " ".join(all_queries[:3])
+                vec_hits = vector_search_ids(
+                    conn,
+                    vec_query,
+                    top_k=cand_limit,
+                    embed_fn=embed_fn,
+                )
+                # Keep only genuinely relevant cosine hits (distance <= 0.55, i.e. similarity >= 0.45)
+                # and apply Stage-1 metadata filters
+                vec_cand_ids = [eid for eid, dist in vec_hits if dist <= 0.55]
+                if vec_cand_ids:
+                    placeholders = ",".join("?" for _ in vec_cand_ids)
+                    v_clauses = [f"e.id IN ({placeholders})"] + clauses
+                    v_rows = conn.execute(
+                        f"""
+                        SELECT e.id, e.subject, e.sender_name, e.sender_email, e.received_at,
+                               e.snippet, e.is_handled, a.name AS account_name,
+                               ea.category, ea.event_subtype, ea.summary, ea.event_time,
+                               ea.event_end_at, ea.event_location, ea.relevance_score
+                        FROM emails e
+                        JOIN accounts a ON a.id = e.account_id
+                        LEFT JOIN email_analyses ea ON ea.email_id = e.id
+                        WHERE {' AND '.join(v_clauses)}
+                        """,
+                        vec_cand_ids + params,
+                    ).fetchall()
+                    allowed_v_map = {int(r["id"]): r for r in v_rows}
+                    for eid in vec_cand_ids:
+                        if eid in allowed_v_map:
+                            semantic_ids.append(eid)
+                            row_by_id.setdefault(eid, allowed_v_map[eid])
+
+            # Stage 3: Reciprocal Rank Fusion (RRF) merging lexical + semantic rankings
+            if lexical_ids and semantic_ids:
+                fused = fuse_rrf(lexical_ids, semantic_ids, rrf_k=60)
+                return [
+                    _serialize(row_by_id[eid], src)
+                    for eid, _score, src in fused[:eff_limit]
+                    if eid in row_by_id
+                ]
+            if lexical_ids:
+                return [_serialize(row_by_id[eid], "lexical") for eid in lexical_ids[:eff_limit]]
+            if semantic_ids:
+                return [_serialize(row_by_id[eid], "semantic") for eid in semantic_ids[:eff_limit]]
+            return []
 
     def list_upcoming_schedule(
         self,

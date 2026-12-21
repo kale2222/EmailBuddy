@@ -175,15 +175,19 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
     def search_emails(
         ctx: RunContext[AgentDeps],
         query: str = "",
+        queries: list[str] | None = None,
+        sender: str | None = None,
         days: int = 30,
         category: str | None = None,
         account_name: str | None = None,
         include_noise: bool = False,
         limit: int = 10,
     ) -> str:
-        """跨所有邮箱按关键词、时间范围、分类或邮箱名检索邮件，返回紧凑摘要索引（渐进式披露）。"""
+        """跨所有邮箱执行中英双语混合检索（FTS5 精确关键词 + 多语言语义向量 RRF 融合），支持时间范围、发件人、分类与邮箱硬过滤。调用时建议同时在 queries 中传入中文与英文核心关键词以覆盖双语邮件。"""
         rows = ctx.deps.agent_repo.search_emails_compact(
             query=query,
+            queries=queries,
+            sender=sender,
             days=days,
             category=category,
             account_name=account_name,
@@ -191,10 +195,19 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
             limit=limit,
         )
         ctx.deps.tool_traces.append(
-            {"tool": "search_emails", "query": query, "days": days, "category": category, "hits": len(rows)}
+            {
+                "tool": "search_emails",
+                "query": query,
+                "queries": queries or [],
+                "sender": sender,
+                "days": days,
+                "category": category,
+                "hits": len(rows),
+            }
         )
         if not rows:
-            return f"近 {days} 天内未检索到匹配「{query}」的邮件。"
+            label = query or ", ".join(queries or [])
+            return f"近 {days} 天内未检索到匹配「{label}」的邮件。"
         lines = [f"共检索到 {len(rows)} 封相关邮件（紧凑索引，如需精读细节请调 get_email_thread）："]
         for r in rows:
             ctx.deps.register_email(r)

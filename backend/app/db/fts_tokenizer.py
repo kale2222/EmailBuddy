@@ -25,9 +25,29 @@ except Exception:
     jieba = None
     _HAS_JIEBA = False
 
+try:
+    from py_rust_stemmers import SnowballStemmer  # type: ignore
+
+    _EN_STEMMER = SnowballStemmer("english")
+except Exception:
+    _EN_STEMMER = None
+
 _TOKEN_CLEAN_RE = re.compile(r"[^\w\u4e00-\u9fff]+", re.UNICODE)
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _ASCII_RE = re.compile(r"[A-Za-z0-9_@.+-]+")
+_ALPHA_WORD_RE = re.compile(r"^[a-z]{4,}$")
+
+
+def _maybe_stem_en(token: str) -> str | None:
+    if _EN_STEMMER is None or not _ALPHA_WORD_RE.match(token):
+        return None
+    try:
+        stemmed = _EN_STEMMER.stem_word(token)
+        if stemmed and stemmed != token and len(stemmed) >= 3:
+            return stemmed
+    except Exception:
+        return None
+    return None
 
 
 def tokenize_for_fts(text: str, *, for_query: bool = False) -> str:
@@ -45,11 +65,15 @@ def tokenize_for_fts(text: str, *, for_query: bool = False) -> str:
             cleaned = _TOKEN_CLEAN_RE.sub("", part).strip().lower()
             if cleaned:
                 tokens.append(cleaned)
-        # Also preserve raw ASCII tokens (emails/domains/acronyms like "ai", "sustech")
+        # Also preserve raw ASCII tokens (emails/domains/acronyms like "ai", "inv-9982")
+        # and add English stems so "apply" matches "applied"/"application".
         for m in _ASCII_RE.findall(raw):
             low = m.lower()
             if low and low not in tokens:
                 tokens.append(low)
+            stem = _maybe_stem_en(low)
+            if stem and stem not in tokens:
+                tokens.append(stem)
     else:
         for seg in _CJK_RE.findall(raw):
             if len(seg) <= 2:
@@ -58,7 +82,11 @@ def tokenize_for_fts(text: str, *, for_query: bool = False) -> str:
                 for i in range(len(seg) - 1):
                     tokens.append(seg[i : i + 2])
         for m in _ASCII_RE.findall(raw):
-            tokens.append(m.lower())
+            low = m.lower()
+            tokens.append(low)
+            stem = _maybe_stem_en(low)
+            if stem and stem not in tokens:
+                tokens.append(stem)
 
     return " ".join(tokens)
 
@@ -80,6 +108,18 @@ def build_fts_match_query(query: str) -> str:
         if len(terms) >= 8:
             break
     return " AND ".join(terms)
+
+
+def build_fts_multi_match_query(queries: list[str]) -> str:
+    """Build a safe FTS5 OR expression combining multiple bilingual/synonym query variants."""
+    clauses: list[str] = []
+    seen_clauses: set[str] = set()
+    for q in queries[:6]:
+        expr = build_fts_match_query(q)
+        if expr and expr not in seen_clauses:
+            seen_clauses.add(expr)
+            clauses.append(f"({expr})" if " AND " in expr else expr)
+    return " OR ".join(clauses)
 
 
 def ensure_fts_seg_table(conn: sqlite3.Connection) -> bool:

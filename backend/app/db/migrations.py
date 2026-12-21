@@ -13,6 +13,7 @@ from app.config import (
     DEFAULT_USER_PREFERENCE,
 )
 from app.db.fts_tokenizer import rebuild_all_fts_seg
+from app.db.vector_store import ensure_vector_tables
 
 THREAD_PREFIX_RE = re.compile(
     r"^\s*(?:(?:re|fw|fwd|回复|转发|答复)\s*[:：]\s*)+",
@@ -441,6 +442,11 @@ def _m012_add_focus_radars_and_personal_materials(conn: sqlite3.Connection) -> N
         )
 
 
+def _m013_add_email_vectors(conn: sqlite3.Connection) -> None:
+    """Add sqlite-vec virtual table emails_vec and metadata table for hybrid bilingual RAG."""
+    ensure_vector_tables(conn)
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -454,6 +460,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (10, "add_user_profile_cards", _m010_add_user_profile_cards),
     (11, "add_intent_confidence_and_status_update", _m011_add_intent_confidence_and_status_update),
     (12, "add_focus_radars_and_personal_materials", _m012_add_focus_radars_and_personal_materials),
+    (13, "add_email_vectors", _m013_add_email_vectors),
 ]
 
 

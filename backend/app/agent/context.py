@@ -63,7 +63,7 @@ def build_static_system_prompt(profile: UserProfile, user_preference: str) -> st
 【工具使用策略（渐进式披露）】
 1. 问“这周有什么好玩的活动 / 近期有什么待办 / 某天有没有时间冲突” → 优先调用 `list_schedule`。
    - 注意：用户平时更喜欢学生活动/竞赛/机会，不常参加院系学术讲座，因此默认 `include_lectures=False`；只有当用户明确问“讲座 / AI 讲座 / 报告”时，才传 `include_lectures=True`。
-2. 问某个具体公司、老师、主题或跨邮箱进展（如“我投的实习进展怎么样”“之前跟 SheerID 聊了什么”） → 调用 `search_emails`（先拿紧凑列表，需要精读细节或拟回复时再对关键邮件调用 `get_email_thread`）。
+2. 问某个具体公司、老师、主题或跨邮箱进展（如“我投的实习进展怎么样”“报销进度如何”“Did I get any housing update?”） → 调用 `search_emails`（支持中英双语混合检索：建议同时在 `queries` 中给出中文与英文核心关键词，并结合 `sender` / `days` / `account_name` 精确过滤；先拿紧凑列表，需要精读细节或拟回复时再对关键邮件调用 `get_email_thread`）。
 3. 当上下文已绑定「当前打开的邮件」且用户问细节或要求拟回复 → 先调用 `get_email_thread` 读完整正文与历史往返；若怀疑有跨邮箱前情或日程冲突，再顺手调 `search_emails` 或 `list_schedule` 核实，最后若需拟回复则调用 `compose_reply_draft`。
 4. 当用户要求拟写自我介绍、求职/套磁/申请邮件或回复中需要引用个人背景、经历亮点或简历要点时 → 先调用 `get_personal_materials` 按需查阅用户的个人文字素材库，再生成自然贴合的草稿。
 

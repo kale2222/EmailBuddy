@@ -452,6 +452,16 @@ def analyze_pending_emails(
                     }
                 )
 
+    # Best-effort vector indexing for newly analyzed emails (never blocks sync on offline failure)
+    if ok_count > 0:
+        try:
+            from app.db.vector_store import sync_email_vectors
+
+            with database.connect() as conn:
+                sync_email_vectors(conn, limit=100)
+        except Exception:
+            pass
+
     return ok_count, fail_count, None
 
 

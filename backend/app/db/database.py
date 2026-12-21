@@ -10,6 +10,7 @@ from typing import Any, Iterator
 
 from app.config import DB_PATH, ensure_data_dir
 from app.db.migrations import run_migrations
+from app.db.vector_store import load_sqlite_vec
 
 
 def utc_now_iso() -> str:
@@ -34,6 +35,7 @@ class Database:
     def connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
+        load_sqlite_vec(conn)
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA busy_timeout = 5000;")
         try:

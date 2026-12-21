@@ -288,12 +288,12 @@ def test_agent_repo_dual_track_sessions_fts5_search_and_schedule(tmp_path: Path)
     assert [r["email_id"] for r in res_card] == [id_card]
     assert "body_html" not in res_card[0]
 
-    res_short = repo.search_emails_compact(query="封楼", days=30)
+    res_short = repo.search_emails_compact(query="封楼", days=30, use_vector=False)
     assert [r["email_id"] for r in res_short] == [id_fyi]
 
-    res_noise_excluded = repo.search_emails_compact(query="京东", days=30, include_noise=False)
+    res_noise_excluded = repo.search_emails_compact(query="京东", days=30, include_noise=False, use_vector=False)
     assert res_noise_excluded == []
-    res_noise_included = repo.search_emails_compact(query="京东", days=30, include_noise=True)
+    res_noise_included = repo.search_emails_compact(query="京东", days=30, include_noise=True, use_vector=False)
     assert [r["email_id"] for r in res_noise_included] == [id_jd]
 
     # 3. Schedule listing excludes academic_lecture by default, and includes CS lecture before pharmacy when enabled
@@ -465,26 +465,27 @@ def test_jieba_fts5_short_chinese_mixed_query_and_bm25_ranking(tmp_path: Path) -
         ).fetchall()
     assert [int(r["email_id"]) for r in fts_hits] == [id_deepseek]
 
-    # Mixed CJK + English query hits DeepSeek directly
-    mixed_res = agent_repo.search_emails_compact(query="DeepSeek 面试", days=30)
+    # Mixed CJK + English query hits DeepSeek directly (pure FTS5 mode)
+    mixed_res = agent_repo.search_emails_compact(query="DeepSeek 面试", days=30, use_vector=False)
     assert [r["email_id"] for r in mixed_res] == [id_deepseek]
 
     # 2-char Chinese query "面试" ranks subject+summary hits (DeepSeek, 深信服) ahead of body-only mention
-    short_res = agent_repo.search_emails_compact(query="面试", days=30)
+    short_res = agent_repo.search_emails_compact(query="面试", days=30, use_vector=False)
     short_ids = [r["email_id"] for r in short_res]
     assert id_deepseek in short_ids and id_hr in short_ids and id_body_only in short_ids
     assert short_ids.index(id_deepseek) < short_ids.index(id_body_only)
     assert short_ids.index(id_hr) < short_ids.index(id_body_only)
 
     # 2-char Chinese query "讲座" + "AI 讲座" hits CS lecture
-    ai_lec_res = agent_repo.search_emails_compact(query="AI 讲座", days=30)
+    ai_lec_res = agent_repo.search_emails_compact(query="AI 讲座", days=30, use_vector=False)
     assert [r["email_id"] for r in ai_lec_res] == [id_cs]
 
     # Migration idempotency: re-running init() leaves FTS index healthy
     test_db.init()
-    assert [r["email_id"] for r in agent_repo.search_emails_compact(query="DeepSeek 面试", days=30)] == [
-        id_deepseek
-    ]
+    assert [
+        r["email_id"]
+        for r in agent_repo.search_emails_compact(query="DeepSeek 面试", days=30, use_vector=False)
+    ] == [id_deepseek]
 
 
 def test_prompt_injection_fence_and_tool_return_pruning() -> None:

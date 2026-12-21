@@ -14,6 +14,8 @@ dependencies = [
     "httpx>=0.28.0",
     "pydantic-ai-slim[openai]>=2.80.0",
     "jieba>=0.42.1",
+    "sqlite-vec>=0.1.9",
+    "fastembed>=0.10.0",
 ]
 
 [dependency-groups]
