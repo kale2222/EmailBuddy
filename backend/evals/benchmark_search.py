@@ -125,6 +125,7 @@ def main() -> None:
         db_path = Path(tmpdir) / "bench.db"
         database = Database(db_path)
         database.init()
+        database.set_setting("embedding_use_local", "true")
         cipher = SecretCipher(Path(tmpdir) / "secret.key")
         acc = AccountRepository(database).create(
             name="Benchmark Mail",

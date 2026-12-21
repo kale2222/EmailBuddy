@@ -117,6 +117,10 @@ export interface AppSettings {
   ai_base_url: string;
   ai_model: string;
   has_api_key: boolean;
+  embedding_base_url?: string;
+  embedding_model?: string;
+  has_embedding_api_key?: boolean;
+  embedding_use_local?: boolean;
   user_preference_prompt: string;
   sync_days: number;
   auto_sync_interval_minutes: number;

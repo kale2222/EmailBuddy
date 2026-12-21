@@ -10,7 +10,13 @@ from typing import Any
 
 from app.db.database import Database, db, utc_now_iso
 from app.db.fts_tokenizer import build_fts_match_query, build_fts_multi_match_query
-from app.db.vector_store import EmbedFn, fuse_rrf, sync_email_vectors, vector_search_ids
+from app.db.vector_store import (
+    EmbedFn,
+    fuse_rrf,
+    resolve_embed_config_from_conn,
+    sync_email_vectors,
+    vector_search_ids,
+)
 
 CS_TECH_RE = re.compile(
     r"(计算机|人工智能|大模型|智能体|算法|机器学习|深度学习|自然语言|高性能计算|软件工程|数据科学|网络安全|算力|芯片|\bAI\b|\bLLM\b|\bAgent\b|\bComputing\b|\bComputer\b)",
@@ -360,17 +366,29 @@ class AgentRepository:
             lexical_ids: list[int] = [int(r["id"]) for r in lexical_rows]
 
             # Stage 2B: Semantic Vector Path (sqlite-vec cosine similarity, multilingual)
+            # Uses configured Cloud/Ollama Embedding API (0 MB local RAM) or opt-in local ONNX.
             semantic_ids: list[int] = []
             if use_vector:
-                # Lazily backfill any unindexed emails so vector search stays fresh
-                sync_email_vectors(conn, limit=120, embed_fn=embed_fn)
-                vec_query = " ".join(all_queries[:3])
-                vec_hits = vector_search_ids(
-                    conn,
-                    vec_query,
-                    top_k=cand_limit,
-                    embed_fn=embed_fn,
-                )
+                eff_embed_fn = embed_fn
+                eff_model_name = "injected" if embed_fn is not None else ""
+                if eff_embed_fn is None:
+                    eff_embed_fn, eff_model_name = resolve_embed_config_from_conn(conn)
+                if eff_model_name:
+                    sync_email_vectors(
+                        conn,
+                        limit=120,
+                        embed_fn=eff_embed_fn,
+                        model_name=eff_model_name,
+                    )
+                    vec_query = " ".join(all_queries[:3])
+                    vec_hits = vector_search_ids(
+                        conn,
+                        vec_query,
+                        top_k=cand_limit,
+                        embed_fn=eff_embed_fn,
+                    )
+                else:
+                    vec_hits = []
                 # Keep only genuinely relevant cosine hits (distance <= 0.55, i.e. similarity >= 0.45)
                 # and apply Stage-1 metadata filters
                 vec_cand_ids = [eid for eid, dist in vec_hits if dist <= 0.55]

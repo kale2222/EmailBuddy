@@ -452,13 +452,15 @@ def analyze_pending_emails(
                     }
                 )
 
-    # Best-effort vector indexing for newly analyzed emails (never blocks sync on offline failure)
+    # Best-effort vector indexing using configured Cloud/Ollama Embedding API (or opt-in local ONNX)
     if ok_count > 0:
         try:
-            from app.db.vector_store import sync_email_vectors
+            from app.db.vector_store import resolve_embed_config_from_conn, sync_email_vectors
 
             with database.connect() as conn:
-                sync_email_vectors(conn, limit=100)
+                embed_fn, model_name = resolve_embed_config_from_conn(conn)
+                if model_name:
+                    sync_email_vectors(conn, limit=100, embed_fn=embed_fn, model_name=model_name)
         except Exception:
             pass
 

@@ -75,6 +75,13 @@ export function SettingsModal({
   const [aiBaseUrl, setAiBaseUrl] = useState("");
   const [aiApiKey, setAiApiKey] = useState("");
   const [aiModel, setAiModel] = useState("");
+  const [embedBaseUrl, setEmbedBaseUrl] = useState(
+    "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  );
+  const [embedApiKey, setEmbedApiKey] = useState("");
+  const [embedModel, setEmbedModel] = useState("text-embedding-v4");
+  const [embedUseLocal, setEmbedUseLocal] = useState(false);
+  const [embedMsg, setEmbedMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [preference, setPreference] = useState("");
   const [syncDays, setSyncDays] = useState(7);
   const [autoSyncMin, setAutoSyncMin] = useState(15);
@@ -100,6 +107,13 @@ export function SettingsModal({
     if (settings && open) {
       setAiBaseUrl(settings.ai_base_url);
       setAiModel(settings.ai_model);
+      setEmbedBaseUrl(
+        settings.embedding_base_url || "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      );
+      setEmbedModel(settings.embedding_model || "text-embedding-v4");
+      setEmbedUseLocal(Boolean(settings.embedding_use_local));
+      setEmbedApiKey("");
+      setEmbedMsg(null);
       setPreference(settings.user_preference_prompt);
       setSyncDays(settings.sync_days || 7);
       setAutoSyncMin(settings.auto_sync_interval_minutes ?? 15);
@@ -225,8 +239,13 @@ export function SettingsModal({
         user_profile_name: profileName,
         user_profile_affiliation: profileAffiliation,
         user_profile_signature: profileSignature,
+        embedding_base_url: embedBaseUrl,
+        embedding_api_key: embedApiKey || undefined,
+        embedding_model: embedModel,
+        embedding_use_local: embedUseLocal,
       });
       setAiApiKey("");
+      setEmbedApiKey("");
       setAiMsg({ ok: true, text: "AI 模型、同步策略与关注偏好已保存 ✓" });
       setAiSavedFlash(true);
       setTimeout(() => setAiSavedFlash(false), 2200);
@@ -654,6 +673,106 @@ export function SettingsModal({
                     className="w-full rounded-lg border border-black/[0.08] px-3 py-2 text-xs focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
                   />
                 </div>
+              </div>
+
+              {/* Cloud / Local Embedding Model for Cross-Lingual Hybrid Search */}
+              <div className="space-y-2.5 rounded-xl border border-black/[0.08] bg-[#F6F5F4]/60 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-medium text-[#31302E]">
+                      跨语言语义检索 · 向量模型（推荐阿里百炼，0 本地内存占用）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#615D59]">
+                      配合 FTS5 实现中英跨语言混合检索（Recall@5 100%）。填云端 Key 后完全不占本地内存。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmbedBaseUrl("https://dashscope.aliyuncs.com/compatible-mode/v1");
+                      setEmbedModel("text-embedding-v4");
+                      setEmbedMsg(null);
+                    }}
+                    className="cursor-pointer rounded-md border border-black/[0.08] bg-white px-2 py-0.5 text-[11px] text-[#0075DE] hover:border-[#0075DE]/40"
+                  >
+                    填入阿里百炼默认
+                  </button>
+                </div>
+
+                {embedMsg && (
+                  <div
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      embedMsg.ok
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border-red-200 bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {embedMsg.text}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    value={embedBaseUrl}
+                    onChange={(e) => setEmbedBaseUrl(e.target.value)}
+                    placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
+                    className="sm:col-span-2 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+                  />
+                  <input
+                    value={embedModel}
+                    onChange={(e) => setEmbedModel(e.target.value)}
+                    placeholder="text-embedding-v4"
+                    className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="password"
+                    value={embedApiKey}
+                    onChange={(e) => setEmbedApiKey(e.target.value)}
+                    placeholder={
+                      settings?.has_embedding_api_key
+                        ? "••••••••••••••••（向量 Key 已加密保存）"
+                        : "粘贴阿里百炼 / OpenAI Embedding API Key（sk-...）"
+                    }
+                    className="flex-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !embedBaseUrl || !embedModel}
+                    onClick={async () => {
+                      setBusy(true);
+                      setEmbedMsg(null);
+                      try {
+                        const res = await api.testEmbedding({
+                          embedding_base_url: embedBaseUrl,
+                          embedding_api_key: embedApiKey || undefined,
+                          embedding_model: embedModel,
+                        });
+                        setEmbedMsg({ ok: res.ok, text: res.message });
+                      } catch (err) {
+                        setEmbedMsg({ ok: false, text: (err as Error).message });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    测试向量连接
+                  </Button>
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#615D59]">
+                  <input
+                    type="checkbox"
+                    checked={embedUseLocal}
+                    onChange={(e) => setEmbedUseLocal(e.target.checked)}
+                    className="rounded border-black/[0.18]"
+                  />
+                  <span>未配置云端 Key 时启用本地离线向量模型（会额外占用约 760MB 内存，默认关闭）</span>
+                </label>
               </div>
 
               {/* Sync window & periodic polling */}

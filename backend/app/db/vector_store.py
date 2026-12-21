@@ -22,6 +22,8 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 DEFAULT_LOCAL_EMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_CLOUD_EMBED_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+DEFAULT_CLOUD_EMBED_MODEL = "text-embedding-v4"
 DEFAULT_EMBED_DIM = 384
 
 try:
@@ -141,6 +143,124 @@ def get_local_embedder() -> Any | None:
             logger.warning("Local multilingual embedder unavailable, falling back to FTS5: %s", exc)
             _LOCAL_EMBEDDER_FAILED = True
             return None
+
+
+def build_cloud_embed_fn(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    dimensions: int = DEFAULT_EMBED_DIM,
+    timeout: float = 25.0,
+) -> EmbedFn:
+    """Create an OpenAI-compatible embedding callable (supports DashScope text-embedding-v4, OpenAI, Ollama)."""
+    from openai import OpenAI
+
+    client = OpenAI(
+        base_url=base_url.strip(),
+        api_key=api_key.strip() or "ollama",
+        timeout=timeout,
+    )
+    clean_model = model.strip()
+
+    def _embed(texts: list[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        # DashScope compatible-mode caps batch size at 10
+        batch_size = 10
+        for i in range(0, len(texts), batch_size):
+            batch = [t[:2000] if t else " " for t in texts[i : i + batch_size]]
+            try:
+                resp = client.embeddings.create(
+                    model=clean_model,
+                    input=batch,
+                    dimensions=dimensions,
+                )
+            except Exception:
+                # Some Ollama/legacy providers reject the `dimensions` parameter
+                resp = client.embeddings.create(model=clean_model, input=batch)
+            for item in sorted(resp.data, key=lambda d: d.index):
+                vec = list(item.embedding)
+                if len(vec) != dimensions:
+                    raise ValueError(
+                        f"Embedding dimension mismatch: expected {dimensions}, got {len(vec)}"
+                    )
+                out.append(vec)
+        return out
+
+    return _embed
+
+
+def test_embedding_connection(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    dimensions: int = DEFAULT_EMBED_DIM,
+) -> tuple[bool, str]:
+    """Verify an OpenAI-compatible embedding endpoint & confirm 384-dim output."""
+    import time
+
+    t0 = time.perf_counter()
+    try:
+        fn = build_cloud_embed_fn(
+            base_url=base_url,
+            api_key=api_key,
+            model=model,
+            dimensions=dimensions,
+            timeout=15.0,
+        )
+        vecs = fn(["EmailBuddy 跨语言向量检索连通测试"])
+        ms = int((time.perf_counter() - t0) * 1000)
+        return True, f"向量模型连通成功（{model}，{len(vecs[0])} 维，耗时 {ms}ms）"
+    except Exception as exc:
+        return False, f"向量模型连接失败：{exc}"
+
+
+def resolve_embed_config_from_conn(conn: sqlite3.Connection) -> tuple[EmbedFn | None, str]:
+    """Resolve active embedding strategy from SQLite settings without loading local ONNX unless opted in.
+
+    Priority:
+      1. Configured cloud / Ollama Embedding API (0 MB extra local RAM)
+      2. Opt-in local ONNX multilingual model (`embedding_use_local == 'true'`)
+      3. None (graceful fallback to bilingual FTS5, 0 MB extra local RAM)
+    """
+    try:
+        rows = conn.execute(
+            """
+            SELECT key, value FROM settings
+            WHERE key IN (
+                'embedding_base_url', 'embedding_api_key_encrypted',
+                'embedding_model', 'embedding_use_local'
+            )
+            """
+        ).fetchall()
+        cfg = {r["key"]: r["value"] for r in rows}
+    except sqlite3.OperationalError:
+        cfg = {}
+
+    base_url = (cfg.get("embedding_base_url") or "").strip()
+    model = (cfg.get("embedding_model") or "").strip()
+    enc_key = (cfg.get("embedding_api_key_encrypted") or "").strip()
+    is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
+    if base_url and model and (enc_key or is_local_ollama):
+        api_key = ""
+        if enc_key:
+            try:
+                from app.db.crypto import get_cipher
+
+                api_key = get_cipher().decrypt(enc_key)
+            except Exception:
+                api_key = ""
+        if api_key or is_local_ollama:
+            return (
+                build_cloud_embed_fn(base_url=base_url, api_key=api_key, model=model),
+                f"cloud:{model}",
+            )
+
+    if (cfg.get("embedding_use_local") or "false").lower() == "true":
+        return None, DEFAULT_LOCAL_EMBED_MODEL
+
+    return None, ""
 
 
 def embed_texts(texts: list[str], *, embed_fn: EmbedFn | None = None) -> list[list[float]] | None:

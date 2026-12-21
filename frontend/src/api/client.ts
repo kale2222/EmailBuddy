@@ -93,7 +93,20 @@ export const api = {
     user_profile_name?: string;
     user_profile_affiliation?: string;
     user_profile_signature?: string;
+    embedding_base_url?: string;
+    embedding_api_key?: string;
+    embedding_model?: string;
+    embedding_use_local?: boolean;
   }) => request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  testEmbedding: (payload: {
+    embedding_base_url: string;
+    embedding_api_key?: string;
+    embedding_model: string;
+  }) =>
+    request<{ ok: boolean; message: string }>("/api/settings/test-embedding", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   testAi: (payload: { ai_base_url: string; ai_api_key?: string; ai_model: string }) =>
     request<{ ok: boolean; message: string }>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(payload) }),
 
