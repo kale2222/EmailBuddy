@@ -21,12 +21,12 @@ export function FocusRadarBar({
 
   return (
     <div
-      className="mb-3 flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-center gap-2 border-b border-hairline-soft bg-canvas px-4 py-2"
       role="region"
       aria-label="专项雷达"
     >
-      <span className="flex items-center gap-1 text-[11px] font-medium text-[#A39E98]">
-        <Radio className="h-3 w-3 text-[#615D59]" aria-hidden="true" />
+      <span className="flex items-center gap-1 text-[11px] font-medium text-ink-faint">
+        <Radio className="h-3 w-3 text-ink-muted" aria-hidden="true" />
         专项雷达
       </span>
 
@@ -40,22 +40,22 @@ export function FocusRadarBar({
               aria-pressed={selected}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
                 selected
-                  ? "border-[#0075DE]/35 bg-[#EEF6FF] font-medium text-[#0075DE]"
-                  : "border-[#E6E6E6] bg-[#F6F5F4] text-[#31302E] hover:bg-[#F0EFEE]"
+                  ? "border-accent/30 bg-selected font-medium text-accent"
+                  : "border-transparent bg-sidebar text-ink-secondary hover:bg-hover"
               }`}
             >
               <span>{radar.name}</span>
-              <span className="text-[11px] text-[#615D59] tabular-nums">
+              <span className="text-[11px] text-ink-muted tabular-nums">
                 {radar.matched_count} 封
               </span>
               <span
                 className={`text-[10.5px] tabular-nums ${
-                  radar.is_expiring_soon ? "text-[#DD5B00]" : "text-[#A39E98]"
+                  radar.is_expiring_soon ? "text-event" : "text-ink-faint"
                 }`}
               >
                 {radar.is_expired ? "已到期" : `剩${radar.days_remaining}天`}
               </span>
-              {selected && <X className="h-3 w-3 text-[#0075DE]" aria-hidden="true" />}
+              {selected && <X className="h-3 w-3 text-accent" aria-hidden="true" />}
             </button>
 
             {radar.is_expiring_soon && (
@@ -64,7 +64,7 @@ export function FocusRadarBar({
                   type="button"
                   onClick={() => onRenewRadar(radar.id)}
                   title="续期 30 天"
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border border-[#E6E6E6] bg-white px-1.5 py-0.5 text-[#615D59] hover:text-[#0075DE]"
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 text-ink-muted hover:text-accent"
                 >
                   <RotateCw className="h-2.5 w-2.5" aria-hidden="true" />
                   续期
@@ -73,7 +73,7 @@ export function FocusRadarBar({
                   type="button"
                   onClick={() => onArchiveRadar(radar.id)}
                   title="归档雷达"
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border border-[#E6E6E6] bg-white px-1.5 py-0.5 text-[#615D59] hover:text-[#31302E]"
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 text-ink-muted hover:text-ink-secondary"
                 >
                   <Archive className="h-2.5 w-2.5" aria-hidden="true" />
                   归档

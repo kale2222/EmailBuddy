@@ -27,25 +27,25 @@ const CARD_TYPE_META: Record<
   identity_focus: {
     label: "身份与关注领域",
     shortLabel: "身份关注",
-    dotClass: "bg-[#0075DE]",
+    dotClass: "bg-accent",
     icon: Compass,
   },
   important_circles: {
     label: "重要机构与联系圈",
     shortLabel: "重要圈层",
-    dotClass: "bg-[#2A9D99]",
+    dotClass: "bg-fyi",
     icon: Users,
   },
   priority_signals: {
     label: "高价值事项信号",
     shortLabel: "高优信号",
-    dotClass: "bg-[#DD5B00]",
+    dotClass: "bg-event",
     icon: Filter,
   },
   noise_patterns: {
     label: "低价值噪音特征",
     shortLabel: "噪音过滤",
-    dotClass: "bg-[#A39E98]",
+    dotClass: "bg-ink-faint",
     icon: ShieldAlert,
   },
 };
@@ -146,7 +146,7 @@ export function ProfileCardsSection({ onUpdated }: Props) {
       if (res.added_block_rules.length > 0) {
         setNotice({
           kind: "info",
-          text: `已确认「${card.title}」，并顺便将 ${res.added_block_rules.length} 个域名加入 0 Token 屏蔽规则。`,
+          text: `已确认「${card.title}」，并顺便将 ${res.added_block_rules.length} 个域名加入 自动屏蔽规则。`,
         });
       }
       await loadCards();
@@ -230,21 +230,21 @@ export function ProfileCardsSection({ onUpdated }: Props) {
   const confirmed = data?.confirmed || [];
 
   return (
-    <section className="space-y-3 rounded-xl border border-black/[0.07] bg-[#F6F5F4] p-4">
+    <section className="space-y-3 rounded-xl border border-hairline-soft bg-sidebar p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <h4 className="text-sm font-semibold tracking-[-0.015em] text-[#31302E]">
+            <h4 className="text-sm font-semibold tracking-[-0.015em] text-ink-secondary">
               EmailBuddy 对你的了解
             </h4>
             {readiness && (
-              <span className="text-[11px] text-[#615D59] tabular-nums">
+              <span className="text-[11px] text-ink-muted tabular-nums">
                 已确认 {readiness.confirmed_count} 条
                 {readiness.pending_count > 0 ? ` · 待确认 ${readiness.pending_count} 条` : ""}
               </span>
             )}
           </div>
-          <p className="text-xs leading-relaxed text-[#515154]">
+          <p className="text-xs leading-relaxed text-ink-muted">
             跨越数月只读扫描历史邮件发件人与主题（不导入旧邮件、不消耗逐封分流额度），提炼你的关注领域、重要圈层与噪音特征。
           </p>
         </div>
@@ -253,7 +253,7 @@ export function ProfileCardsSection({ onUpdated }: Props) {
           <div
             role="group"
             aria-label="历史邮件采样数量"
-            className="inline-flex rounded-lg border border-black/[0.08] bg-white p-0.5 text-[11px] tabular-nums"
+            className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] tabular-nums"
           >
             {([200, 500] as const).map((n) => (
               <button
@@ -263,8 +263,8 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                 onClick={() => setSampleSize(n)}
                 className={
                   sampleSize === n
-                    ? "rounded-md bg-[#31302E] px-2 py-0.5 font-medium text-[#FFFFFF]"
-                    : "rounded-md px-2 py-0.5 text-[#515154] hover:bg-[#F6F5F4] hover:text-[#31302E]"
+                    ? "rounded-md bg-ink-secondary px-2 py-0.5 font-medium text-canvas"
+                    : "rounded-md px-2 py-0.5 text-ink-muted hover:bg-sidebar hover:text-ink-secondary"
                 }
               >
                 {n} 封
@@ -305,8 +305,8 @@ export function ProfileCardsSection({ onUpdated }: Props) {
           aria-live="polite"
           className={
             notice.kind === "error"
-              ? "rounded-lg border border-[#C8332B]/25 bg-[#FDEBEC] px-3 py-2 text-xs text-[#B42318]"
-              : "rounded-lg border border-[#0075DE]/20 bg-[#0075DE]/5 px-3 py-2 text-xs text-[#0075DE]"
+              ? "rounded-lg border border-urgent/25 bg-urgent-soft px-3 py-2 text-xs text-urgent"
+              : "rounded-lg border border-accent/20 bg-accent/5 px-3 py-2 text-xs text-accent"
           }
         >
           {notice.text}
@@ -314,14 +314,14 @@ export function ProfileCardsSection({ onUpdated }: Props) {
       )}
 
       {showAddForm && (
-        <div className="space-y-2.5 rounded-xl border border-black/[0.08] bg-white p-3.5">
+        <div className="space-y-2.5 rounded-xl border border-hairline bg-canvas p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#31302E]">新增一条个人偏好记忆</span>
+            <span className="text-xs font-medium text-ink-secondary">新增一条个人偏好记忆</span>
             <button
               type="button"
               onClick={() => setShowAddForm(false)}
               aria-label="关闭新增表单"
-              className="rounded p-1 text-[#A39E98] hover:bg-[#F6F5F4] hover:text-[#3A3A3C]"
+              className="rounded p-1 text-ink-faint hover:bg-sidebar hover:text-ink-secondary"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -334,8 +334,8 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                 onClick={() => setNewType(ct)}
                 className={
                   newType === ct
-                    ? "rounded-md bg-[#31302E] px-2.5 py-1 text-[11px] font-medium text-[#FFFFFF]"
-                    : "rounded-md border border-black/[0.08] bg-[#FFFFFF] px-2.5 py-1 text-[11px] text-[#515154] hover:bg-[#F0EFEE]"
+                    ? "rounded-md bg-ink-secondary px-2.5 py-1 text-[11px] font-medium text-canvas"
+                    : "rounded-md border border-hairline bg-canvas px-2.5 py-1 text-[11px] text-ink-muted hover:bg-hover"
                 }
               >
                 {CARD_TYPE_META[ct].shortLabel}
@@ -346,20 +346,20 @@ export function ProfileCardsSection({ onUpdated }: Props) {
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder="标题（例如：优先关注 AI 产品实习面试）"
-            className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#31302E] placeholder:text-[#A39E98] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+            className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs text-ink-secondary placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
           />
           <input
             value={newDirective}
             onChange={(e) => setNewDirective(e.target.value)}
             placeholder="生效筛选标准（给 AI 看，例如：所有来自科技公司招聘团队的笔面试邮件标为待办）"
-            className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#31302E] placeholder:text-[#A39E98] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+            className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs text-ink-secondary placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
           />
           <textarea
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
             rows={2}
             placeholder="补充说明（可选）"
-            className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#31302E] placeholder:text-[#A39E98] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+            className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs text-ink-secondary placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
           />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setShowAddForm(false)}>
@@ -380,15 +380,15 @@ export function ProfileCardsSection({ onUpdated }: Props) {
 
       {loading ? (
         <div className="space-y-2">
-          <div className="h-24 animate-pulse rounded-xl bg-black/[0.04]" />
-          <div className="h-16 animate-pulse rounded-xl bg-black/[0.07]/40" />
+          <div className="h-24 animate-pulse rounded-xl bg-hover" />
+          <div className="h-16 animate-pulse rounded-xl bg-hover/40" />
         </div>
       ) : (
         <>
           {/* Pending cards: Cora-style warm paper review cards */}
           {pending.length > 0 && (
             <div className="space-y-2.5">
-              <div className="text-[11px] font-medium text-[#615D59]">
+              <div className="text-[11px] font-medium text-ink-muted">
                 待你确认的画像初稿（确认后立即用于分流与对话）
               </div>
               {pending.map((card) => {
@@ -399,11 +399,11 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                 return (
                   <div
                     key={card.id}
-                    className="rounded-xl border border-black/[0.08] bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                    className="rounded-xl border border-hairline bg-canvas p-4 "
                   >
-                    <div className="mb-2 flex items-center gap-2 text-[11px] text-[#615D59]">
+                    <div className="mb-2 flex items-center gap-2 text-[11px] text-ink-muted">
                       <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden="true" />
-                      <Icon className="h-3.5 w-3.5 text-[#A39E98]" aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5 text-ink-faint" aria-hidden="true" />
                       <span>{meta.label}</span>
                     </div>
 
@@ -412,64 +412,64 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                         <input
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-sm font-medium text-[#31302E] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+                          className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-sm font-medium text-ink-secondary focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                         />
                         <textarea
                           value={editDesc}
                           onChange={(e) => setEditDesc(e.target.value)}
                           rows={3}
-                          className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-xs leading-relaxed text-[#3A3A3C] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+                          className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs leading-relaxed text-ink-secondary focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                         />
                         <input
                           value={editDirective}
                           onChange={(e) => setEditDirective(e.target.value)}
                           placeholder="生效筛选指令"
-                          className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#31302E] focus:border-[#0075DE] focus:outline-none focus:ring-2 focus:ring-[#0075DE]/20"
+                          className="w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs text-ink-secondary focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                         />
                       </div>
                     ) : (
                       <>
-                        <h5 className="text-[15px] font-semibold tracking-[-0.015em] text-[#31302E]">
+                        <h5 className="text-[15px] font-semibold tracking-[-0.015em] text-ink-secondary">
                           {card.title}
                         </h5>
-                        <p className="mt-1.5 text-[13px] leading-[1.68] text-[#3A3A3C]">
+                        <p className="mt-1.5 text-[13px] leading-[1.68] text-ink-secondary">
                           {card.description}
                         </p>
                         {card.evidence_domains.length > 0 && (
                           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11px] text-[#A39E98]">邮件依据：</span>
+                            <span className="text-[11px] text-ink-faint">邮件依据：</span>
                             {card.evidence_domains.map((dom) => (
                               <span
                                 key={dom}
-                                className="rounded bg-[#F6F5F4] px-1.5 py-0.5 font-mono text-[11px] text-[#515154]"
+                                className="rounded bg-sidebar px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
                               >
                                 {dom}
                               </span>
                             ))}
                           </div>
                         )}
-                        <div className="mt-2.5 rounded-lg bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] text-[#515154]">
-                          <span className="font-medium text-[#3A3A3C]">分流标准：</span>
+                        <div className="mt-2.5 rounded-lg bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted">
+                          <span className="font-medium text-ink-secondary">分流标准：</span>
                           {card.triage_directive}
                         </div>
                       </>
                     )}
 
                     {card.card_type === "noise_patterns" && card.evidence_domains.length > 0 && (
-                      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[#515154]">
+                      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
                         <input
                           type="checkbox"
                           checked={Boolean(blockRulesMap[card.id])}
                           onChange={(e) =>
                             setBlockRulesMap((prev) => ({ ...prev, [card.id]: e.target.checked }))
                           }
-                          className="h-3.5 w-3.5 rounded border-black/[0.15] accent-[#0075DE]"
+                          className="h-3.5 w-3.5 rounded border-hairline accent-accent"
                         />
-                        <span>确认时顺便将上述发件域加入 0 Token 屏蔽规则</span>
+                        <span>确认时顺便将上述发件域加入 自动屏蔽规则</span>
                       </label>
                     )}
 
-                    <div className="mt-3.5 flex items-center justify-between border-t border-black/[0.06] pt-3">
+                    <div className="mt-3.5 flex items-center justify-between border-t border-hairline-soft pt-3">
                       <div className="flex items-center gap-1.5">
                         {isEditing ? (
                           <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
@@ -515,8 +515,8 @@ export function ProfileCardsSection({ onUpdated }: Props) {
           {/* Confirmed cards: hairline list */}
           {confirmed.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-medium text-[#615D59]">已生效的个人筛选标准</div>
-              <div className="divide-y divide-black/[0.06] overflow-hidden rounded-xl border border-black/[0.07] bg-white">
+              <div className="text-[11px] font-medium text-ink-muted">已生效的个人筛选标准</div>
+              <div className="divide-y divide-hover overflow-hidden rounded-xl border border-hairline-soft bg-canvas">
                 {confirmed.map((card) => {
                   const meta = CARD_TYPE_META[card.card_type];
                   const isEditing = editingId === card.id;
@@ -528,12 +528,12 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                           <input
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#31302E] focus:border-[#0075DE] focus:outline-none"
+                            className="w-full rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary focus:border-accent focus:outline-none"
                           />
                           <input
                             value={editDirective}
                             onChange={(e) => setEditDirective(e.target.value)}
-                            className="w-full rounded-lg border border-black/[0.08] bg-[#FFFFFF] px-2.5 py-1 text-xs text-[#3A3A3C] focus:border-[#0075DE] focus:outline-none"
+                            className="w-full rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs text-ink-secondary focus:border-accent focus:outline-none"
                           />
                           <div className="flex justify-end gap-1.5">
                             <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
@@ -557,20 +557,20 @@ export function ProfileCardsSection({ onUpdated }: Props) {
                                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dotClass}`}
                                 aria-hidden="true"
                               />
-                              <span className="truncate text-xs font-medium text-[#31302E]">
+                              <span className="truncate text-xs font-medium text-ink-secondary">
                                 {card.title}
                               </span>
-                              <span className="shrink-0 text-[11px] text-[#A39E98]">
+                              <span className="shrink-0 text-[11px] text-ink-faint">
                                 {meta.shortLabel}
                               </span>
                             </div>
-                            <p className="mt-0.5 text-xs text-[#515154]">{card.triage_directive}</p>
+                            <p className="mt-0.5 text-xs text-ink-muted">{card.triage_directive}</p>
                             {card.evidence_domains.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">
                                 {card.evidence_domains.map((dom) => (
                                   <span
                                     key={dom}
-                                    className="font-mono text-[10px] text-[#A39E98]"
+                                    className="font-mono text-[10px] text-ink-faint"
                                   >
                                     {dom}
                                   </span>
@@ -609,11 +609,11 @@ export function ProfileCardsSection({ onUpdated }: Props) {
 
           {/* Empty state */}
           {pending.length === 0 && confirmed.length === 0 && (
-            <div className="rounded-xl border border-dashed border-black/[0.15]/80 bg-white/70 px-4 py-4 text-xs text-[#515154]">
+            <div className="rounded-xl border border-dashed border-hairline bg-canvas/70 px-4 py-4 text-xs text-ink-muted">
               {readiness && !readiness.can_bootstrap ? (
                 <span>
                   当前本地共有{" "}
-                  <strong className="font-semibold text-[#31302E] tabular-nums">
+                  <strong className="font-semibold text-ink-secondary tabular-nums">
                     {readiness.total_emails}
                   </strong>{" "}
                   封邮件（满 {readiness.min_emails_required} 封即可一键自动生成专属画像）。你也可以先点击右上角「手动添加」。
