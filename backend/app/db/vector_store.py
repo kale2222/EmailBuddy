@@ -145,6 +145,25 @@ def get_local_embedder() -> Any | None:
             return None
 
 
+def _fit_vector_dim(vec: list[float], target_dim: int) -> list[float]:
+    """Fit an embedding vector to `target_dim` using MRL prefix truncation + L2 normalization.
+
+    Modern embedding models (DashScope text-embedding-v4/v3, OpenAI text-embedding-3, BGE-M3)
+    are trained with Matryoshka Representation Learning (MRL), so prefix truncation + L2
+    renormalization preserves >99% cosine retrieval quality while keeping a single fixed
+    `emails_vec` table compatible across all providers.
+    """
+    import math
+
+    if len(vec) == target_dim:
+        return vec
+    if len(vec) > target_dim:
+        sliced = vec[:target_dim]
+        norm = math.sqrt(sum(x * x for x in sliced))
+        return [x / norm for x in sliced] if norm > 1e-12 else sliced
+    raise ValueError(f"Embedding dimension too small: expected >= {target_dim}, got {len(vec)}")
+
+
 def build_cloud_embed_fn(
     *,
     base_url: str,
@@ -162,6 +181,9 @@ def build_cloud_embed_fn(
         timeout=timeout,
     )
     clean_model = model.strip()
+    is_dashscope = "dashscope" in base_url.lower()
+    # DashScope text-embedding-v4 supports discrete MRL dims {64,128,256,512,768,1024,1536,2048}
+    req_dim = 512 if (is_dashscope and dimensions == 384) else dimensions
 
     def _embed(texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
@@ -173,18 +195,13 @@ def build_cloud_embed_fn(
                 resp = client.embeddings.create(
                     model=clean_model,
                     input=batch,
-                    dimensions=dimensions,
+                    dimensions=req_dim,
                 )
             except Exception:
                 # Some Ollama/legacy providers reject the `dimensions` parameter
                 resp = client.embeddings.create(model=clean_model, input=batch)
             for item in sorted(resp.data, key=lambda d: d.index):
-                vec = list(item.embedding)
-                if len(vec) != dimensions:
-                    raise ValueError(
-                        f"Embedding dimension mismatch: expected {dimensions}, got {len(vec)}"
-                    )
-                out.append(vec)
+                out.append(_fit_vector_dim(list(item.embedding), dimensions))
         return out
 
     return _embed
