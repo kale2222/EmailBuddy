@@ -10,7 +10,7 @@ export const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
-    className={cn("flex gap-1 border-b border-[#E6E6E6] bg-[#F6F5F4] px-6", className)}
+    className={cn("flex gap-1 border-b border-hairline bg-sidebar px-6", className)}
     {...props}
   />
 ));
@@ -23,7 +23,7 @@ export const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "cursor-pointer border-b-2 border-transparent px-3 py-2.5 text-xs font-medium text-[#615D59] transition-colors hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0075DE]/30 data-[state=active]:border-[#0075DE] data-[state=active]:text-black",
+      "cursor-pointer border-b-2 border-transparent px-3 py-2.5 text-xs font-medium text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 data-[state=active]:border-accent data-[state=active]:text-ink",
       className
     )}
     {...props}
@@ -37,7 +37,7 @@ export const TabsContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.Content
     ref={ref}
-    className={cn("flex-1 overflow-y-auto bg-white px-6 py-5 focus:outline-none", className)}
+    className={cn("flex-1 overflow-y-auto bg-canvas px-6 py-5 focus:outline-none", className)}
     {...props}
   />
 ));

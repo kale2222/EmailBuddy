@@ -41,7 +41,7 @@ export function MaterialsSection() {
       setTitle("");
       setContent("");
       await refresh();
-      setMsg("素材已保存至本地，AI 拟回复时将按需查阅引用。");
+      setMsg("素材已保存在本地，拟回复时将按需查阅引用。");
     } catch (err) {
       setMsg((err as Error).message);
     } finally {
@@ -50,29 +50,29 @@ export function MaterialsSection() {
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-black/[0.08] bg-[#F6F5F4]/60 p-3.5">
+    <div className="space-y-3 rounded-xl border border-hairline bg-sidebar/70 p-3.5">
       <div>
-        <div className="flex items-center gap-1.5 text-xs font-medium text-[#31302E]">
-          <FileText className="h-3.5 w-3.5 text-[#0075DE]" aria-hidden="true" />
-          轻量个人文字素材库（拟回复按需引用）
+        <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+          <FileText className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+          个人文字素材库（拟回复按需引用）
         </div>
-        <div className="mt-0.5 text-[11px] text-[#615D59]">
-          仅存本地 SQLite；邮件伙伴仅在帮你起草自我介绍、求职/套磁或申请回复时按需查阅，绝不自动外发。
+        <div className="mt-0.5 text-[11px] text-ink-muted">
+          仅存本地，邮件伙伴仅在帮你起草自我介绍、求职或申请回复时按需查阅，绝不自动外发。
         </div>
       </div>
 
       {materials.length > 0 && (
-        <div className="divide-y divide-black/[0.06] rounded-lg border border-black/[0.07] bg-white">
+        <div className="divide-y divide-hairline-soft rounded-lg border border-hairline bg-canvas">
           {materials.map((m) => (
             <div key={m.id} className="flex items-start justify-between gap-2 px-3 py-2 text-xs">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-[#F6F5F4] px-1.5 py-0.5 text-[10px] text-[#615D59]">
+                  <span className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-ink-muted">
                     {CATEGORY_LABELS[m.category] || m.category}
                   </span>
-                  <span className="font-medium text-[#31302E]">{m.title}</span>
+                  <span className="font-medium text-ink">{m.title}</span>
                 </div>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#615D59]">
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-muted">
                   {m.content}
                 </p>
               </div>
@@ -83,7 +83,7 @@ export function MaterialsSection() {
                   await refresh();
                 }}
                 title="删除素材"
-                className="shrink-0 cursor-pointer rounded p-1 text-[#A39E98] hover:text-[#C8332B]"
+                className="shrink-0 cursor-pointer rounded p-1 text-ink-faint transition-colors hover:bg-urgent-soft hover:text-urgent"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -97,7 +97,7 @@ export function MaterialsSection() {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as MaterialCategory)}
-            className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+            className="rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-secondary focus:border-accent focus:outline-none"
           >
             <option value="bio">自我介绍</option>
             <option value="highlight">经历亮点</option>
@@ -108,7 +108,7 @@ export function MaterialsSection() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="标题（如：AI PM 求职版简介）"
-            className="sm:col-span-2 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+            className="rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-secondary placeholder:text-ink-faint focus:border-accent focus:outline-none sm:col-span-2"
           />
         </div>
         <textarea
@@ -116,10 +116,10 @@ export function MaterialsSection() {
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder="粘贴你的自我介绍、核心项目量化成果或常用回复模板…"
-          className="w-full rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs focus:border-[#0075DE] focus:outline-none"
+          className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-secondary placeholder:text-ink-faint focus:border-accent focus:outline-none"
         />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[#615D59]">{msg || ""}</span>
+          <span className="text-[11px] text-ink-muted">{msg || ""}</span>
           <Button
             type="submit"
             size="sm"

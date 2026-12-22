@@ -13,10 +13,7 @@ export const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn(
-      "fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px] transition-opacity duration-200",
-      className
-    )}
+    className={cn("fixed inset-0 z-50 bg-black/20 animate-fade-in", className)}
     {...props}
   />
 ));
@@ -31,7 +28,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed top-1/2 left-1/2 z-50 flex max-h-[86vh] w-[min(680px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overscroll-contain overflow-hidden rounded-2xl border border-[#E6E6E6] bg-white shadow-[0_12px_32px_rgba(0,0,0,0.08),0_2px_6px_rgba(0,0,0,0.04)] focus:outline-none",
+        "fixed top-1/2 left-1/2 z-50 flex max-h-[86vh] w-[min(680px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overscroll-contain overflow-hidden rounded-xl border border-hairline bg-canvas shadow-[0_16px_48px_rgba(0,0,0,0.12)] animate-dialog-in focus:outline-none",
         className
       )}
       {...props}
@@ -39,7 +36,7 @@ export const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         aria-label="关闭设置"
-        className="absolute top-3.5 right-4 cursor-pointer rounded-[6px] p-1.5 text-[#A39E98] transition-colors hover:bg-[#F0EFEE] hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0075DE]/30"
+        className="absolute top-3.5 right-4 cursor-pointer rounded-[6px] p-1.5 text-ink-faint transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </DialogPrimitive.Close>
@@ -54,7 +51,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-[15px] font-bold tracking-[-0.015em] text-black", className)}
+    className={cn("text-[15px] font-semibold tracking-[-0.015em] text-ink", className)}
     {...props}
   />
 ));
