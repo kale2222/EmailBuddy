@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BookOpen,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -55,7 +54,7 @@ import {
   sortLecturesCsFirst,
 } from "./utils/timeStatus";
 
-type RightPaneMode = "briefing" | "reading" | "agent";
+type DrawerMode = "reading" | "agent";
 
 const SECTION_META: Array<{ key: EmailCategory; title: string; dot: string }> = [
   { key: "action_required", title: "待办与截止", dot: "bg-urgent" },
@@ -76,11 +75,6 @@ const CATEGORY_ZH: Record<EmailCategory, string> = {
   noise: "已过滤噪音",
 };
 
-const MIN_LIST_WIDTH = 320;
-const MAX_LIST_WIDTH = 520;
-const DEFAULT_LIST_WIDTH = 396;
-const WIDE_BREAKPOINT = 1180;
-
 export default function App() {
   const [activeView, setActiveView] = useState<ViewFilter>("all");
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
@@ -94,17 +88,11 @@ export default function App() {
     typeof Notification !== "undefined" ? Notification.permission : "denied"
   );
 
-  // Three-pane state & responsive breakpoint
-  const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
-    typeof window !== "undefined" ? window.innerWidth >= WIDE_BREAKPOINT : true
-  );
-  const [listWidth, setListWidth] = useState<number>(DEFAULT_LIST_WIDTH);
-  const isResizingRef = useRef(false);
-
+  // Slide-in drawer state (Reading Email | Ask Buddy)
   const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
   const [focusedEmailId, setFocusedEmailId] = useState<number | null>(null);
-  const [rightMode, setRightMode] = useState<RightPaneMode>("briefing");
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<DrawerMode>("reading");
 
   const [agentContextEmail, setAgentContextEmail] = useState<EmailItem | null>(null);
   const [agentPendingPrompt, setAgentPendingPrompt] = useState<string | null>(null);
@@ -114,7 +102,6 @@ export default function App() {
   const [profileReadiness, setProfileReadiness] = useState<ProfileBootstrapReadiness | null>(null);
   const [profileToastDismissed, setProfileToastDismissed] = useState(false);
   const [dismissedErrorText, setDismissedErrorText] = useState<string | null>(null);
-  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: settings = null } = useSettings();
@@ -140,61 +127,6 @@ export default function App() {
   );
 
   useRealtimeEvents();
-
-  // Responsive listener for three-pane vs narrow sheet fallback
-  useEffect(() => {
-    const onResize = () => {
-      const wide = window.innerWidth >= WIDE_BREAKPOINT;
-      setIsWideScreen(wide);
-      if (wide) setMobileSheetOpen(false);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  // Cleanup drag-resize listeners & body styles on unmount
-  useEffect(() => {
-    return () => {
-      resizeCleanupRef.current?.();
-    };
-  }, []);
-
-  // Resizable middle stream splitter drag handling
-  const startResize = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-      resizeCleanupRef.current?.();
-      isResizingRef.current = true;
-      const startX = e.clientX;
-      const startWidth = listWidth;
-
-      const onMouseMove = (ev: MouseEvent) => {
-        if (!isResizingRef.current) return;
-        const next = Math.min(
-          MAX_LIST_WIDTH,
-          Math.max(MIN_LIST_WIDTH, startWidth + (ev.clientX - startX))
-        );
-        setListWidth(next);
-      };
-      const cleanup = () => {
-        isResizingRef.current = false;
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
-        window.removeEventListener("mousemove", onMouseMove);
-        window.removeEventListener("mouseup", cleanup);
-        window.removeEventListener("blur", cleanup);
-        resizeCleanupRef.current = null;
-      };
-
-      resizeCleanupRef.current = cleanup;
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
-      window.addEventListener("mousemove", onMouseMove);
-      window.addEventListener("mouseup", cleanup);
-      window.addEventListener("blur", cleanup);
-    },
-    [listWidth]
-  );
 
   // Auto-dismiss transient status toast after 5s
   useEffect(() => {
@@ -355,15 +287,12 @@ export default function App() {
     visibleFiltered,
   ]);
 
-  const openEmailById = useCallback(
-    (emailId: number) => {
-      setFocusedEmailId(emailId);
-      setSelectedEmailId(emailId);
-      setRightMode("reading");
-      if (!isWideScreen) setMobileSheetOpen(true);
-    },
-    [isWideScreen]
-  );
+  const openEmailById = useCallback((emailId: number) => {
+    setFocusedEmailId(emailId);
+    setSelectedEmailId(emailId);
+    setDrawerMode("reading");
+    setSheetOpen(true);
+  }, []);
 
   const openEmail = useCallback(
     (item: EmailItem) => {
@@ -372,21 +301,12 @@ export default function App() {
     [openEmailById]
   );
 
-  const openBriefing = useCallback(() => {
-    setSelectedEmailId(null);
-    setRightMode("briefing");
-    if (!isWideScreen) setMobileSheetOpen(true);
-  }, [isWideScreen]);
-
-  const openAgent = useCallback(
-    (emailContext: EmailItem | null, initialPrompt?: string) => {
-      setAgentContextEmail(emailContext);
-      setAgentPendingPrompt(initialPrompt ?? null);
-      setRightMode("agent");
-      if (!isWideScreen) setMobileSheetOpen(true);
-    },
-    [isWideScreen]
-  );
+  const openAgent = useCallback((emailContext: EmailItem | null, initialPrompt?: string) => {
+    setAgentContextEmail(emailContext);
+    setAgentPendingPrompt(initialPrompt ?? null);
+    setDrawerMode("agent");
+    setSheetOpen(true);
+  }, []);
 
   function handleToggleHandled(item: EmailItem) {
     updateState.mutate({ id: item.id, is_handled: !item.is_handled });
@@ -442,7 +362,7 @@ export default function App() {
     );
   }
 
-  // Global keyboard shortcuts: ⌘K palette, / search palette, r sync, j/k seamless preview, Enter open, e handled, s star, Esc back
+  // Keyboard shortcuts: ⌘K command palette, / command palette, r sync, j/k navigate, Enter open, e handled, s star, Esc close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -463,17 +383,14 @@ export default function App() {
       if (isTyping || settingsOpen || paletteOpen) return;
 
       if (e.key === "Escape") {
-        if (!isWideScreen && mobileSheetOpen) {
-          setMobileSheetOpen(false);
-        } else if (rightMode !== "briefing" || selectedEmailId !== null) {
-          setSelectedEmailId(null);
-          setRightMode("briefing");
+        if (sheetOpen) {
+          setSheetOpen(false);
         }
         return;
       }
 
-      // Do not trigger list shortcuts behind an open mobile Sheet unless reading an email
-      if (!isWideScreen && mobileSheetOpen && rightMode !== "reading") return;
+      // When Agent sheet is open, do not fire background list shortcuts
+      if (sheetOpen && drawerMode === "agent") return;
 
       if (e.key === "/") {
         e.preventDefault();
@@ -489,7 +406,7 @@ export default function App() {
 
       if ((e.key === "j" || e.key === "k") && navigableEmails.length > 0) {
         e.preventDefault();
-        const anchorId = selectedEmailId ?? focusedEmailId;
+        const anchorId = (sheetOpen ? selectedEmailId : null) ?? focusedEmailId;
         const idx = navigableEmails.findIndex((item) => item.id === anchorId);
         const nextIdx =
           e.key === "j"
@@ -502,10 +419,7 @@ export default function App() {
         const nextEmail = navigableEmails[nextIdx];
         if (!nextEmail) return;
         setFocusedEmailId(nextEmail.id);
-        if (isWideScreen) {
-          setSelectedEmailId(nextEmail.id);
-          setRightMode("reading");
-        } else if (selectedEmailId !== null) {
+        if (sheetOpen && drawerMode === "reading") {
           setSelectedEmailId(nextEmail.id);
         }
         const el = document.querySelector(`[data-email-id="${nextEmail.id}"]`);
@@ -513,13 +427,13 @@ export default function App() {
         return;
       }
 
-      const activeId = selectedEmailId ?? focusedEmailId;
+      const activeId = (sheetOpen ? selectedEmailId : null) ?? focusedEmailId;
       const currentItem =
         navigableEmails.find((item) => item.id === activeId) ??
-        (selectedEmailId !== null ? activeEmail : null);
+        (sheetOpen && selectedEmailId !== null ? activeEmail : null);
       if (!currentItem) return;
 
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !sheetOpen) {
         const isInteractiveFocus = Boolean(
           target?.closest(
             "button, a, [role='button'], [role='menuitem'], [role='menuitemradio'], [role='tab']"
@@ -542,9 +456,8 @@ export default function App() {
   }, [
     settingsOpen,
     paletteOpen,
-    isWideScreen,
-    mobileSheetOpen,
-    rightMode,
+    sheetOpen,
+    drawerMode,
     isRunning,
     accounts.length,
     selectedAccountId,
@@ -567,15 +480,15 @@ export default function App() {
           ? "已过滤噪音"
           : SECTION_META.find((s) => s.key === activeView)?.title || "邮件列表";
 
-  // Zero-box hairline email list directly on bg-canvas
+  // Zero-box hairline email list directly on pure white canvas
   function renderEmailListGroup(list: EmailItem[]) {
     return (
-      <div className="divide-y divide-hairline-soft border-b border-hairline-soft">
+      <div className="divide-y divide-hairline-soft border-y border-hairline-soft">
         {list.map((e) => (
           <EmailCard
             key={e.id}
             email={e}
-            selected={(selectedEmailId ?? focusedEmailId) === e.id}
+            selected={(sheetOpen ? selectedEmailId : focusedEmailId) === e.id}
             onOpen={openEmail}
             onToggleHandled={handleToggleHandled}
             onToggleStarred={handleToggleStarred}
@@ -602,8 +515,8 @@ export default function App() {
         {activeActivities.length > 0 ? (
           renderEmailListGroup(activeActivities)
         ) : (
-          <div className="border-b border-hairline-soft px-4 py-4 text-xs text-ink-faint">
-            当前暂无进行中的活动或竞赛
+          <div className="border-y border-hairline-soft py-4 text-xs text-ink-faint">
+            当前时间范围内暂无进行中的活动或竞赛
           </div>
         )}
 
@@ -614,7 +527,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setLecturesExpanded((v) => !v)}
-                  className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-4 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
+                  className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-1 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate">
                     {lecturesExpanded ? (
@@ -626,24 +539,24 @@ export default function App() {
                       />
                     )}
                     <span className="font-medium text-ink-secondary">
-                      学术讲座（{activeLectures.length}）
+                      学术讲座（{activeLectures.length} 场）
                     </span>
                     {csLectureCount > 0 && (
                       <span className="truncate text-[11px] text-ink-faint">
-                        · 含 {csLectureCount} 场计算机 / AI
+                        · 含 {csLectureCount} 场计算机 / AI，已排最前
                       </span>
                     )}
                   </span>
                   <span className="shrink-0 text-[11px] text-ink-faint">
-                    {lecturesExpanded ? "收起" : "展开"}
+                    {lecturesExpanded ? "收起" : "展开查看"}
                   </span>
                 </button>
                 {lecturesExpanded && renderEmailListGroup(activeLectures)}
               </>
             ) : (
-              <div>
-                <div className="border-b border-hairline-soft px-4 py-1.5 text-[11px] text-ink-faint">
-                  学术讲座（{activeLectures.length} · 计算机 / AI 优先）
+              <div className="mt-3">
+                <div className="mb-1.5 text-[11px] text-ink-faint">
+                  学术讲座（{activeLectures.length} 场 · 计算机 / AI 相关优先）
                 </div>
                 {renderEmailListGroup(activeLectures)}
               </div>
@@ -656,7 +569,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setExpiredEventsExpanded((v) => !v)}
-              className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-4 text-xs text-ink-faint transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
+              className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-1 text-xs text-ink-faint transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
             >
               <span className="flex items-center gap-1.5">
                 {expiredEventsExpanded ? (
@@ -664,7 +577,7 @@ export default function App() {
                 ) : (
                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                <span>已结束活动与讲座（{expiredEvents.length}）</span>
+                <span>已结束活动与讲座（{expiredEvents.length} 封）</span>
               </span>
               <span className="text-[11px]">{expiredEventsExpanded ? "收起" : "展开"}</span>
             </button>
@@ -677,7 +590,8 @@ export default function App() {
 
   const initialLoading = accountsLoading || (emailsLoading && emails.length === 0);
   const errorToastText = emailsError ? `后端连接失败：${(emailsError as Error).message}` : null;
-  const activeToast = banner || (errorToastText && errorToastText !== dismissedErrorText ? errorToastText : null);
+  const activeToast =
+    banner || (errorToastText && errorToastText !== dismissedErrorText ? errorToastText : null);
 
   const showProfileToast =
     !activeToast &&
@@ -690,159 +604,12 @@ export default function App() {
         profileReadiness.confirmed_count === 0 &&
         profileReadiness.rejected_count === 0));
 
-  const effectiveRightMode: RightPaneMode =
-    rightMode === "reading" && selectedEmailId === null ? "briefing" : rightMode;
-
-  function renderRightPaneHeader() {
-    const briefingLabel = timeWindow === 1 ? "今日晨报" : "本周晨报";
-    return (
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas px-5">
-        <div
-          role="tablist"
-          aria-label="右侧工作区模式"
-          className="inline-flex items-center rounded-[7px] bg-sidebar p-0.5 text-xs"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveRightMode === "briefing"}
-            onClick={() => {
-              setSelectedEmailId(null);
-              setRightMode("briefing");
-            }}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
-              effectiveRightMode === "briefing"
-                ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{briefingLabel}</span>
-          </button>
-
-          {selectedEmailId !== null && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveRightMode === "reading"}
-              onClick={() => setRightMode("reading")}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
-                effectiveRightMode === "reading"
-                  ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>邮件原文</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveRightMode === "agent"}
-            onClick={() => setRightMode("agent")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
-              effectiveRightMode === "agent"
-                ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>问伙伴</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {accounts.length > 0 && (
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={isRunning}
-              onClick={() =>
-                startSync({
-                  account_id: selectedAccountId,
-                  days: settings?.sync_days || 7,
-                })
-              }
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isRunning ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              <span>{isRunning ? "同步中" : "同步"}</span>
-            </Button>
-          )}
-
-          {!isWideScreen && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setMobileSheetOpen(false)}
-              aria-label="关闭工作区"
-              title="关闭"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      </header>
-    );
-  }
-
-  function renderRightPaneBody() {
-    const isAgentVisible = effectiveRightMode === "agent";
-    return (
-      <div className="relative h-full">
-        {/* Keep AgentPanel mounted to preserve streaming state & unsent input across tab switches */}
-        <div className={isAgentVisible ? "h-full" : "hidden"}>
-          <AgentPanel
-            active={isAgentVisible && (isWideScreen || mobileSheetOpen)}
-            contextEmail={agentContextEmail}
-            pendingPrompt={agentPendingPrompt}
-            onConsumePendingPrompt={() => setAgentPendingPrompt(null)}
-            onClearContextEmail={() => setAgentContextEmail(null)}
-            onOpenEmailId={openEmailById}
-          />
-        </div>
-
-        {!isAgentVisible && effectiveRightMode === "reading" && selectedEmailId !== null && (
-          <EmailReadingPane
-            email={activeEmail}
-            loading={readingLoading}
-            onBackToBriefing={
-              isWideScreen
-                ? () => {
-                    setSelectedEmailId(null);
-                    setRightMode("briefing");
-                  }
-                : () => setMobileSheetOpen(false)
-            }
-            backLabel={isWideScreen ? "返回晨报" : "返回列表"}
-            onToggleHandled={handleToggleHandled}
-            onToggleStarred={handleToggleStarred}
-            onCorrectCategory={handleCorrectCategory}
-            onQuickSenderRule={handleQuickSenderRule}
-            onAskAgent={(item, initialPrompt) => openAgent(item, initialPrompt)}
-          />
-        )}
-
-        {!isAgentVisible && (effectiveRightMode === "briefing" || selectedEmailId === null) && (
-          <BriefingFrontpage
-            accountId={selectedAccountId}
-            timeWindow={timeWindow}
-            emails={emails}
-            onOpenEmailId={openEmailById}
-            onAskAgent={(prompt) => openAgent(null, prompt)}
-          />
-        )}
-      </div>
-    );
-  }
+  const effectiveDrawerMode: DrawerMode =
+    drawerMode === "reading" && selectedEmailId === null ? "agent" : drawerMode;
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink-secondary">
-      {/* Pane 1: 216px Left Navigation */}
+      {/* Left Pane: 216px Category & Mailbox Sidebar */}
       <Sidebar
         accounts={accounts}
         activeView={activeView}
@@ -865,31 +632,20 @@ export default function App() {
         onOpenCommandPalette={() => setPaletteOpen(true)}
       />
 
-      {/* Pane 2: Middle Zero-Box Email Stream */}
-      <section
-        id="main-content"
-        aria-label="邮件列表"
-        style={isWideScreen && accounts.length > 0 ? { width: `${listWidth}px` } : undefined}
-        className={`relative flex h-screen min-w-0 flex-col bg-canvas ${
-          isWideScreen && accounts.length > 0
-            ? "shrink-0 border-r border-hairline"
-            : "flex-1"
-        }`}
-      >
-        {/* Minimal 48px Stream Header */}
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas px-4">
-          <div className="flex min-w-0 items-center gap-2">
+      {/* Right Main Canvas: Editorial Briefing on Top + Zero-Box Email Stream Below */}
+      <main id="main-content" className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+        {/* Minimal 48px Topbar */}
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas px-7">
+          <div className="flex min-w-0 items-center gap-3">
             <h1 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-ink">
               {viewTitle}
             </h1>
-            {selectedAccountId !== null && (
-              <span className="truncate text-[11px] text-ink-faint">
-                {accounts.find((a) => a.id === selectedAccountId)?.name}
-              </span>
-            )}
-          </div>
+            <span className="hidden truncate text-xs text-ink-faint sm:inline">
+              {selectedAccountId
+                ? accounts.find((a) => a.id === selectedAccountId)?.name
+                : `${accounts.length} 个邮箱`}
+            </span>
 
-          <div className="flex shrink-0 items-center gap-1.5">
             {/* Single-source Time Window Switcher */}
             <div
               role="group"
@@ -904,7 +660,7 @@ export default function App() {
                     type="button"
                     onClick={() => setTimeWindow(tw.value)}
                     aria-pressed={active}
-                    className={`cursor-pointer rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
+                    className={`cursor-pointer rounded-[5px] px-2.5 py-0.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
                       active
                         ? "bg-canvas text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                         : "text-ink-muted hover:text-ink"
@@ -915,50 +671,50 @@ export default function App() {
                 );
               })}
             </div>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setHideHandled((v) => !v)}
               aria-pressed={hideHandled}
               aria-label={hideHandled ? "显示已处理邮件" : "隐藏已处理邮件"}
               title={hideHandled ? "当前已隐藏已处理邮件（点击恢复）" : "隐藏已处理邮件"}
-              className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
                 hideHandled
-                  ? "bg-selected text-accent"
-                  : "text-ink-faint hover:bg-hover hover:text-ink"
+                  ? "bg-selected font-medium text-accent"
+                  : "text-ink-muted hover:bg-hover hover:text-ink"
               }`}
             >
               <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">隐藏已处理</span>
             </button>
 
-            {!isWideScreen && accounts.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={openBriefing}
-                  aria-label="打开晨报"
-                  title="打开晨报"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-hover hover:text-ink"
-                >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAgent(activeEmail)}
-                  aria-label="打开邮件伙伴"
-                  title="问伙伴"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[6px] text-accent transition-colors hover:bg-selected"
-                >
-                  <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </>
+            {accounts.length > 0 && (
+              <Button
+                variant="accent"
+                size="sm"
+                disabled={isRunning}
+                onClick={() =>
+                  startSync({
+                    account_id: selectedAccountId,
+                    days: settings?.sync_days || 7,
+                  })
+                }
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isRunning ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>{isRunning ? "同步中" : "同步"}</span>
+              </Button>
             )}
           </div>
         </header>
 
-        {/* Active Search Filter Strip (only visible when searchQuery is set via ⌘K) */}
+        {/* Active Search Filter Strip (when filtered via ⌘K) */}
         {searchQuery && (
-          <div className="flex items-center justify-between gap-2 border-b border-hairline-soft bg-sidebar/60 px-4 py-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-hairline-soft bg-sidebar/60 px-7 py-1.5 text-xs">
             <span className="flex min-w-0 items-center gap-1.5 text-ink-muted">
               <Search className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
               <span className="truncate">
@@ -970,7 +726,7 @@ export default function App() {
               onClick={() => setSearchQuery("")}
               className="shrink-0 cursor-pointer text-[11px] text-accent hover:underline"
             >
-              清除
+              清除筛选
             </button>
           </div>
         )}
@@ -993,297 +749,391 @@ export default function App() {
           />
         )}
 
-        {/* Scrollable Email Stream */}
-        <div className="flex-1 overflow-y-auto">
-          {initialLoading ? (
-            <div className="divide-y divide-hairline-soft" aria-busy="true" aria-label="正在加载邮件">
-              {[0, 1, 2, 3, 4, 5].map((idx) => (
-                <div key={idx} className="space-y-2 px-4 py-3.5">
-                  <div className="h-3 w-32 animate-pulse rounded bg-sidebar" />
-                  <div className="h-3.5 w-4/5 animate-pulse rounded bg-sidebar" />
+        {/* Scrollable Editorial Stream: Briefing on Top -> Emails Below */}
+        <div className="flex-1 overflow-y-auto px-7 py-8 pb-24">
+          <div className="mx-auto max-w-[860px]">
+            {initialLoading ? (
+              <div className="space-y-6" aria-busy="true" aria-label="正在加载邮件">
+                <div className="space-y-3 border-b border-hairline pb-6">
+                  <div className="h-3 w-36 animate-pulse rounded bg-hover" />
+                  <div className="h-7 w-44 animate-pulse rounded bg-hover" />
+                  <div className="h-4 w-3/4 animate-pulse rounded bg-hover" />
                 </div>
-              ))}
-            </div>
-          ) : accounts.length === 0 ? (
-            <div className="mx-auto mt-20 max-w-md px-6 text-center">
-              <div className="mx-auto mb-4 flex justify-center">
-                <EmailBuddyMark className="h-10 w-10" />
-              </div>
-              <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">
-                欢迎使用 EmailBuddy
-              </h2>
-              <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                本地只读聚合你的多个邮箱（高校邮箱、QQ、企业邮与 Gmail），自动过滤低价值噪音，每天 30 秒掌握真正重要的事。
-              </p>
-              <div className="mt-6 flex justify-center gap-2.5">
-                <Button variant="accent" onClick={() => openSettings("accounts")}>
-                  <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  1. 添加邮箱账户
-                </Button>
-                <Button variant="outline" onClick={() => openSettings("ai")}>
-                  2. 配置 AI 模型
-                </Button>
-              </div>
-            </div>
-          ) : activeView === "all" && selectedRadarId !== null ? (
-            <div>
-              <div className="flex items-center justify-between border-b border-hairline-soft bg-sidebar/50 px-4 py-2.5">
-                <div className="min-w-0">
-                  <h2 className="truncate text-xs font-semibold text-ink">
-                    {radarTimelineData?.radar.name || "专项雷达时间线"}
-                  </h2>
-                  {radarTimelineData?.radar.description && (
-                    <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-                      {radarTimelineData.radar.description}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedRadarId(null)}
-                  className="shrink-0 cursor-pointer text-xs text-accent hover:underline"
-                >
-                  返回全部
-                </button>
-              </div>
-              {radarTimelineLoading ? (
-                <div className="py-12 text-center text-xs text-ink-faint">
-                  正在聚合相关邮件…
-                </div>
-              ) : (radarTimelineData?.emails.length || 0) === 0 ? (
-                <div className="px-4 py-12 text-center text-xs text-ink-muted">
-                  当前时间范围内暂无命中该专项雷达的邮件
-                </div>
-              ) : (
-                renderEmailListGroup(radarTimelineData!.emails)
-              )}
-            </div>
-          ) : emails.length === 0 ? (
-            <div className="px-6 py-16 text-center">
-              <p className="text-[13.5px] text-ink-muted">
-                {searchQuery
-                  ? `未找到包含「${searchQuery}」的邮件`
-                  : timeWindow === 1
-                    ? "今天暂无新邮件"
-                    : timeWindow === 7
-                      ? "近 7 天暂无邮件"
-                      : "本地还没有同步邮件"}
-              </p>
-              <div className="mt-4 flex justify-center gap-2">
-                {searchQuery ? (
-                  <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
-                    清空搜索词
-                  </Button>
-                ) : timeWindow !== null ? (
-                  <Button variant="outline" size="sm" onClick={() => setTimeWindow(null)}>
-                    查看全部历史邮件
-                  </Button>
-                ) : null}
-                <Button
-                  variant="accent"
-                  size="sm"
-                  onClick={() =>
-                    startSync({
-                      account_id: selectedAccountId,
-                      days: settings?.sync_days || 7,
-                    })
-                  }
-                  disabled={isRunning}
-                >
-                  立即同步
-                </Button>
-              </div>
-            </div>
-          ) : activeView === "all" ? (
-            <div>
-              {SECTION_META.map((sec) => {
-                const rawList = emails.filter((e) => e.analysis?.category === sec.key);
-                const isEvents = sec.key === "event_opportunity";
-                const activeList = isEvents ? [] : sortEmailsByTimeliness(rawList);
-                const headerCount = isEvents
-                  ? rawList.filter(
-                      (e) =>
-                        getTimeStatus(e.analysis?.event_end_at).kind !== "expired" &&
-                        !isAcademicLecture(e)
-                    ).length
-                  : activeList.length;
-
-                return (
-                  <div key={sec.key}>
-                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline-soft bg-canvas px-4 py-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${sec.dot}`}
-                          aria-hidden="true"
-                        />
-                        <h2 className="text-[11.5px] font-semibold tracking-[-0.01em] text-ink-muted">
-                          {sec.title}
-                        </h2>
-                        <span className="text-[11px] tabular-nums text-ink-faint">
-                          {headerCount}
-                        </span>
-                      </div>
+                <div className="divide-y divide-hairline-soft">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <div key={idx} className="space-y-2 py-3.5">
+                      <div className="h-3 w-40 animate-pulse rounded bg-sidebar" />
+                      <div className="h-3.5 w-4/5 animate-pulse rounded bg-sidebar" />
                     </div>
-                    {isEvents ? (
-                      renderEventOpportunityContent(rawList)
-                    ) : activeList.length > 0 ? (
-                      renderEmailListGroup(activeList)
-                    ) : (
-                      <div className="border-b border-hairline-soft px-4 py-4 text-xs text-ink-faint">
-                        当前暂无「{sec.title}」
+                  ))}
+                </div>
+              </div>
+            ) : accounts.length === 0 ? (
+              <div className="mx-auto mt-16 max-w-md text-center">
+                <div className="mx-auto mb-4 flex justify-center">
+                  <EmailBuddyMark className="h-10 w-10" />
+                </div>
+                <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">
+                  欢迎使用 EmailBuddy
+                </h2>
+                <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+                  本地只读聚合你的多个邮箱（高校邮箱、QQ、企业邮与 Gmail），自动过滤低价值噪音，每天 30 秒掌握真正重要的事。
+                </p>
+                <div className="mt-6 flex justify-center gap-2.5">
+                  <Button variant="accent" onClick={() => openSettings("accounts")}>
+                    <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    1. 添加邮箱账户
+                  </Button>
+                  <Button variant="outline" onClick={() => openSettings("ai")}>
+                    2. 配置 AI 模型
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Top: Cora-style Borderless Editorial Briefing */}
+                {activeView === "all" && selectedRadarId === null && (
+                  <BriefingFrontpage
+                    accountId={selectedAccountId}
+                    timeWindow={timeWindow}
+                    emails={emails}
+                    onOpenEmailId={openEmailById}
+                  />
+                )}
+
+                {/* Bottom: All Emails */}
+                {activeView === "all" && selectedRadarId !== null ? (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-hairline pb-2.5">
+                      <div>
+                        <h2 className="text-[15px] font-semibold text-ink">
+                          {radarTimelineData?.radar.name || "专项雷达时间线"}
+                        </h2>
+                        {radarTimelineData?.radar.description && (
+                          <p className="mt-0.5 text-xs text-ink-muted">
+                            {radarTimelineData.radar.description}
+                          </p>
+                        )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRadarId(null)}
+                        className="cursor-pointer text-xs text-accent hover:underline"
+                      >
+                        返回全部邮件
+                      </button>
+                    </div>
+                    {radarTimelineLoading ? (
+                      <div className="py-10 text-center text-xs text-ink-faint">
+                        正在按时间线聚合相关邮件…
+                      </div>
+                    ) : (radarTimelineData?.emails.length || 0) === 0 ? (
+                      <div className="py-12 text-center text-xs text-ink-muted">
+                        当前时间窗口内暂无命中该专项雷达的邮件
+                      </div>
+                    ) : (
+                      renderEmailListGroup(radarTimelineData!.emails)
+                    )}
+                  </section>
+                ) : emails.length === 0 ? (
+                  <div className="py-14 text-center">
+                    <p className="text-[13.5px] text-ink-muted">
+                      {searchQuery
+                        ? `未找到包含「${searchQuery}」的邮件`
+                        : timeWindow === 1
+                          ? "今天暂无新邮件"
+                          : timeWindow === 7
+                            ? "近 7 天暂无邮件"
+                            : "本地还没有同步邮件"}
+                    </p>
+                    <div className="mt-4 flex justify-center gap-2">
+                      {searchQuery ? (
+                        <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
+                          清空搜索词
+                        </Button>
+                      ) : timeWindow !== null ? (
+                        <Button variant="outline" size="sm" onClick={() => setTimeWindow(null)}>
+                          查看全部历史邮件
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="accent"
+                        size="sm"
+                        onClick={() =>
+                          startSync({
+                            account_id: selectedAccountId,
+                            days: settings?.sync_days || 7,
+                          })
+                        }
+                        disabled={isRunning}
+                      >
+                        立即同步
+                      </Button>
+                    </div>
+                  </div>
+                ) : activeView === "all" ? (
+                  <div className="space-y-8">
+                    {SECTION_META.map((sec) => {
+                      const rawList = emails.filter((e) => e.analysis?.category === sec.key);
+                      const isEvents = sec.key === "event_opportunity";
+                      const activeList = isEvents ? [] : sortEmailsByTimeliness(rawList);
+                      const headerCount = isEvents
+                        ? rawList.filter(
+                            (e) =>
+                              getTimeStatus(e.analysis?.event_end_at).kind !== "expired" &&
+                              !isAcademicLecture(e)
+                          ).length
+                        : activeList.length;
+
+                      return (
+                        <section key={sec.key}>
+                          <div className="mb-2 flex items-center gap-2 px-1">
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${sec.dot}`}
+                              aria-hidden="true"
+                            />
+                            <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-ink-muted">
+                              {sec.title}
+                            </h2>
+                            <span className="text-[11px] tabular-nums text-ink-faint">
+                              {headerCount}
+                            </span>
+                          </div>
+                          {isEvents ? (
+                            renderEventOpportunityContent(rawList)
+                          ) : activeList.length > 0 ? (
+                            renderEmailListGroup(activeList)
+                          ) : (
+                            <div className="border-y border-hairline-soft py-4 text-xs text-ink-faint">
+                              当前时间范围内暂无进行中的「{sec.title}」
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+
+                    {unanalyzedEmails.length > 0 && (
+                      <section>
+                        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-event"
+                              aria-hidden="true"
+                            />
+                            <h2 className="text-[12px] font-semibold text-ink-muted">
+                              待分析 / 分析失败
+                            </h2>
+                            <span className="text-[11px] tabular-nums text-ink-faint">
+                              {unanalyzedEmails.length}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isRunning}
+                            onClick={() => startReanalyze({ forceAll: false })}
+                            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent hover:underline disabled:opacity-45"
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            重试失败邮件
+                          </button>
+                        </div>
+                        {renderEmailListGroup(unanalyzedEmails)}
+                      </section>
+                    )}
+
+                    {/* Quiet 32px Hairline Noise Strip */}
+                    {(() => {
+                      const noiseEmails = emails.filter((e) => e.analysis?.category === "noise");
+                      if (noiseEmails.length === 0) return null;
+                      const clusterMap: Record<string, number> = {
+                        recalled: 0,
+                        otp: 0,
+                        promo: 0,
+                        subscription: 0,
+                        system: 0,
+                      };
+                      noiseEmails.forEach((e) => {
+                        const isRecalled =
+                          e.analysis?.triage_source === "rule_recalled" ||
+                          (e.analysis?.tags || []).includes("已撤回");
+                        if (isRecalled) {
+                          clusterMap.recalled += 1;
+                        } else {
+                          const nt = e.analysis?.noise_type || "system";
+                          clusterMap[nt] = (clusterMap[nt] || 0) + 1;
+                        }
+                      });
+                      const clusterLabels = [
+                        clusterMap.recalled > 0 ? `已撤回 ${clusterMap.recalled}` : null,
+                        clusterMap.promo > 0 ? `广告推广 ${clusterMap.promo}` : null,
+                        clusterMap.otp > 0 ? `验证码 ${clusterMap.otp}` : null,
+                        clusterMap.subscription > 0 ? `自动订阅 ${clusterMap.subscription}` : null,
+                        clusterMap.system > 0 ? `系统通知 ${clusterMap.system}` : null,
+                      ].filter(Boolean);
+
+                      return (
+                        <section>
+                          <button
+                            type="button"
+                            onClick={() => setNoiseExpanded((v) => !v)}
+                            className="flex h-8 w-full cursor-pointer items-center justify-between border-y border-hairline-soft px-1 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5 truncate">
+                              {noiseExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span className="font-medium text-ink-secondary">
+                                已过滤噪音（{noiseEmails.length} 封）
+                              </span>
+                              {clusterLabels.length > 0 && (
+                                <span className="truncate text-[11px] text-ink-faint">
+                                  · {clusterLabels.join(" · ")}
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-ink-faint">
+                              {noiseExpanded ? "收起" : "展开查看"}
+                            </span>
+                          </button>
+                          {noiseExpanded && renderEmailListGroup(noiseEmails)}
+                        </section>
+                      );
+                    })()}
+                  </div>
+                ) : activeView === "event_opportunity" ? (
+                  <div>
+                    {renderEventOpportunityContent(
+                      emails.filter((e) => e.analysis?.category === "event_opportunity")
                     )}
                   </div>
-                );
-              })}
-
-              {unanalyzedEmails.length > 0 && (
-                <div>
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline-soft bg-canvas/95 px-4 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-event" aria-hidden="true" />
-                      <h2 className="text-[11.5px] font-semibold text-ink-muted">
-                        待分析 / 分析失败
-                      </h2>
-                      <span className="text-[11px] tabular-nums text-ink-faint">
-                        {unanalyzedEmails.length}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isRunning}
-                      onClick={() => startReanalyze({ forceAll: false })}
-                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-accent hover:underline disabled:opacity-45"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      重试
-                    </button>
+                ) : visibleFiltered.length > 0 ? (
+                  renderEmailListGroup(visibleFiltered)
+                ) : (
+                  <div className="py-12 text-center text-xs text-ink-faint">
+                    当前视图下没有邮件
                   </div>
-                  {renderEmailListGroup(unanalyzedEmails)}
-                </div>
-              )}
-
-              {/* Quiet 32px Hairline Noise Strip */}
-              {(() => {
-                const noiseEmails = emails.filter((e) => e.analysis?.category === "noise");
-                if (noiseEmails.length === 0) return null;
-                const clusterMap: Record<string, number> = {
-                  recalled: 0,
-                  otp: 0,
-                  promo: 0,
-                  subscription: 0,
-                  system: 0,
-                };
-                noiseEmails.forEach((e) => {
-                  const isRecalled =
-                    e.analysis?.triage_source === "rule_recalled" ||
-                    (e.analysis?.tags || []).includes("已撤回");
-                  if (isRecalled) {
-                    clusterMap.recalled += 1;
-                  } else {
-                    const nt = e.analysis?.noise_type || "system";
-                    clusterMap[nt] = (clusterMap[nt] || 0) + 1;
-                  }
-                });
-                const clusterLabels = [
-                  clusterMap.recalled > 0 ? `已撤回 ${clusterMap.recalled}` : null,
-                  clusterMap.promo > 0 ? `推广 ${clusterMap.promo}` : null,
-                  clusterMap.otp > 0 ? `验证码 ${clusterMap.otp}` : null,
-                  clusterMap.subscription > 0 ? `订阅 ${clusterMap.subscription}` : null,
-                  clusterMap.system > 0 ? `通知 ${clusterMap.system}` : null,
-                ].filter(Boolean);
-
-                return (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setNoiseExpanded((v) => !v)}
-                      className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-4 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5 truncate">
-                        {noiseExpanded ? (
-                          <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        )}
-                        <span className="font-medium text-ink-secondary">
-                          已过滤噪音（{noiseEmails.length}）
-                        </span>
-                        {clusterLabels.length > 0 && (
-                          <span className="truncate text-[11px] text-ink-faint">
-                            · {clusterLabels.join(" · ")}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-ink-faint">
-                        {noiseExpanded ? "收起" : "展开查看"}
-                      </span>
-                    </button>
-                    {noiseExpanded && renderEmailListGroup(noiseEmails)}
-                  </div>
-                );
-              })()}
-            </div>
-          ) : activeView === "event_opportunity" ? (
-            <div>
-              {renderEventOpportunityContent(
-                emails.filter((e) => e.analysis?.category === "event_opportunity")
-              )}
-            </div>
-          ) : visibleFiltered.length > 0 ? (
-            renderEmailListGroup(visibleFiltered)
-          ) : (
-            <div className="px-4 py-12 text-center text-xs text-ink-faint">
-              当前视图下没有邮件
-            </div>
-          )}
+                )}
+              </>
+            )}
+          </div>
         </div>
+      </main>
 
-        {/* Draggable Splitter Handle (Desktop Three-Pane) */}
-        {isWideScreen && accounts.length > 0 && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="调整列表宽度"
-            onMouseDown={startResize}
-            className="absolute top-0 -right-[3px] bottom-0 z-20 w-[6px] cursor-col-resize transition-colors hover:bg-accent/25 active:bg-accent/40"
-          />
-        )}
-      </section>
+      {/* On-Demand Slide-in Sheet (Email Reading | Ask Buddy) */}
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+        <SheetContent className="max-w-[700px]">
+          <SheetTitle className="sr-only">
+            {effectiveDrawerMode === "agent" ? "邮件伙伴" : "邮件原文"}
+          </SheetTitle>
+          <SheetDescription className="sr-only">
+            查看邮件原文或与邮件伙伴对话
+          </SheetDescription>
 
-      {/* Pane 3: Desktop Always-On Right Workspace (Editorial Briefing | Email Reading | Ask Buddy) */}
-      {isWideScreen && accounts.length > 0 && (
-        <main
-          aria-label="阅读与晨报工作区"
-          className="flex h-screen min-w-0 flex-1 flex-col bg-canvas"
+          {/* Clean 48px Sheet Header */}
+          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas px-5">
+            <div
+              role="tablist"
+              aria-label="侧栏模式"
+              className="inline-flex items-center rounded-[7px] bg-sidebar p-0.5 text-xs"
+            >
+              {selectedEmailId !== null && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveDrawerMode === "reading"}
+                  onClick={() => setDrawerMode("reading")}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
+                    effectiveDrawerMode === "reading"
+                      ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>邮件原文</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveDrawerMode === "agent"}
+                onClick={() => setDrawerMode("agent")}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
+                  effectiveDrawerMode === "agent"
+                    ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>问伙伴</span>
+              </button>
+            </div>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setSheetOpen(false)}
+              aria-label="关闭侧栏"
+              title="关闭 (Esc)"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+
+          {/* Sheet Body (keeps AgentPanel mounted while Sheet is open to preserve stream/input) */}
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            <div className={effectiveDrawerMode === "agent" ? "h-full" : "hidden"}>
+              <AgentPanel
+                active={sheetOpen && effectiveDrawerMode === "agent"}
+                contextEmail={agentContextEmail}
+                pendingPrompt={agentPendingPrompt}
+                onConsumePendingPrompt={() => setAgentPendingPrompt(null)}
+                onClearContextEmail={() => setAgentContextEmail(null)}
+                onOpenEmailId={openEmailById}
+              />
+            </div>
+
+            {effectiveDrawerMode === "reading" && selectedEmailId !== null && (
+              <EmailReadingPane
+                email={activeEmail}
+                loading={readingLoading}
+                onToggleHandled={handleToggleHandled}
+                onToggleStarred={handleToggleStarred}
+                onCorrectCategory={handleCorrectCategory}
+                onQuickSenderRule={handleQuickSenderRule}
+                onAskAgent={(item, initialPrompt) => openAgent(item, initialPrompt)}
+              />
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Notion-style Floating "问伙伴" Trigger at Bottom-Right */}
+      {accounts.length > 0 && !sheetOpen && (
+        <button
+          type="button"
+          onClick={() => openAgent(null)}
+          aria-label="打开邮件伙伴"
+          title="问邮件伙伴"
+          className="fixed right-6 bottom-6 z-30 inline-flex cursor-pointer items-center gap-2 rounded-full border border-hairline bg-canvas px-4 py-2 text-[13px] font-medium text-ink shadow-[0_8px_28px_rgba(0,0,0,0.10)] transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_10px_32px_rgba(0,0,0,0.13)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
-          {renderRightPaneHeader()}
-          <div className="min-h-0 flex-1 overflow-hidden">{renderRightPaneBody()}</div>
-        </main>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-canvas">
+            <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          <span>问伙伴</span>
+        </button>
       )}
 
-      {/* Narrow-Screen Fallback Sheet (< 1180px) */}
-      {!isWideScreen && (
-        <Sheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
-          <SheetContent className="max-w-[680px]">
-            <SheetTitle className="sr-only">邮件工作区</SheetTitle>
-            <SheetDescription className="sr-only">
-              查看晨报、邮件原文或与邮件伙伴对话
-            </SheetDescription>
-            {renderRightPaneHeader()}
-            <div className="min-h-0 flex-1 overflow-hidden">{renderRightPaneBody()}</div>
-          </SheetContent>
-        </Sheet>
-      )}
-
-      {/* Quiet Bottom-Right Toast: Status Notice */}
+      {/* Quiet Bottom-Center Floating Toast: Status Notice */}
       {activeToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-5 bottom-5 z-40 flex max-w-sm items-center gap-3 rounded-lg border border-hairline bg-canvas px-3.5 py-2.5 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.09)] animate-toast-in"
+          className="fixed bottom-6 left-1/2 z-40 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-full border border-hairline bg-canvas px-4 py-2 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.10)] animate-toast-in"
         >
-          <span className="leading-relaxed">{activeToast}</span>
+          <span className="truncate">{activeToast}</span>
           <button
             type="button"
             onClick={() => {
@@ -1294,42 +1144,42 @@ export default function App() {
               }
             }}
             aria-label="关闭提示"
-            className="shrink-0 cursor-pointer rounded p-0.5 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
+            className="shrink-0 cursor-pointer rounded-full p-0.5 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Quiet Bottom-Right Toast: Cora Profile Bootstrap Prompt */}
+      {/* Quiet Bottom-Center Floating Toast: Cora Profile Bootstrap Prompt */}
       {showProfileToast && profileReadiness && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-5 bottom-5 z-30 flex max-w-sm items-center gap-3 rounded-lg border border-hairline bg-canvas px-3.5 py-2.5 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.08)] animate-toast-in"
+          className="fixed bottom-6 left-1/2 z-30 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-full border border-hairline bg-canvas py-1.5 pr-2 pl-4 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.09)] animate-toast-in"
         >
           <Compass className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-          <div className="min-w-0 flex-1 leading-snug">
+          <span className="truncate">
             {profileReadiness.pending_count > 0 ? (
-              <span>
+              <>
                 有{" "}
                 <strong className="font-semibold text-ink tabular-nums">
                   {profileReadiness.pending_count}
                 </strong>{" "}
                 条专属画像建议待确认
-              </span>
+              </>
             ) : profileReadiness.suggest_refresh ? (
-              <span>
+              <>
                 近期新增{" "}
                 <strong className="font-semibold text-ink tabular-nums">
                   {profileReadiness.new_emails_since_bootstrap}
                 </strong>{" "}
-                封邮件，可更新对你的了解
-              </span>
+                封邮件，可更新了解
+              </>
             ) : (
-              <span>可从历史邮件一键提炼你的专属筛选标准</span>
+              "可从历史邮件一键提炼你的专属筛选标准"
             )}
-          </div>
+          </span>
           <Button variant="accent" size="sm" onClick={() => openSettings("ai")}>
             {profileReadiness.pending_count > 0 ? "去确认" : "了解我"}
           </Button>
@@ -1337,7 +1187,7 @@ export default function App() {
             type="button"
             onClick={() => setProfileToastDismissed(true)}
             aria-label="收起画像提示"
-            className="shrink-0 cursor-pointer rounded p-0.5 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
+            className="shrink-0 cursor-pointer rounded-full p-1 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
