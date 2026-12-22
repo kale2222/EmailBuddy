@@ -1,37 +1,86 @@
 @import "tailwindcss";
 
-:root {
-  --eb-canvas: #ffffff;
-  --eb-surface: #ffffff;
-  --eb-sidebar: #f6f5f4;
-  --eb-subtle: #f6f5f4;
-  --eb-hover: #f0efee;
-  --eb-selected: #eef6ff;
-  --eb-ink: #000000;
-  --eb-ink-body: #31302e;
-  --eb-ink-secondary: #615d59;
-  --eb-ink-muted: #a39e98;
-  --eb-border: #e6e6e6;
-  --eb-border-soft: #f0efee;
-  --eb-border-strong: rgba(0, 0, 0, 0.14);
-  --eb-accent: #0075de;
-  --eb-accent-hover: #005bab;
-  --eb-accent-soft: #eef6ff;
-  --eb-accent-tint: #e7f3fd;
-  --eb-urgent: #c8332b;
-  --eb-urgent-soft: #fdebec;
-  --eb-event: #dd5b00;
-  --eb-event-soft: #fff3e8;
-  --eb-fyi: #2a9d99;
-  --eb-fyi-soft: #e8f6f5;
-  --eb-success: #1aae39;
-  --eb-success-soft: #eaf8ed;
+@theme {
+  /* 18 Strict Semantic Color Tokens (Mail-0/Zero × Folo × Cora Light Workspace) */
+  --color-canvas: #ffffff;
+  --color-sidebar: #f7f7f8;
+  --color-hover: #f0f0f2;
+  --color-selected: #eef6ff;
+  --color-hairline: #e5e5e7;
+  --color-hairline-soft: #f0f0f2;
+
+  --color-ink: #111113;
+  --color-ink-secondary: #31302e;
+  --color-ink-muted: #66666e;
+  --color-ink-faint: #9a9aa2;
+
+  --color-accent: #0075de;
+  --color-accent-hover: #005bab;
+
+  --color-urgent: #c8332b;
+  --color-urgent-soft: #fdebec;
+  --color-event: #dd5b00;
+  --color-event-soft: #fff3e8;
+  --color-fyi: #2a9d99;
+  --color-success: #1aae39;
+
+  /* Typography */
+  --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Motion */
+  --animate-fade-in: eb-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-slide-in-right: eb-slide-in-right 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-toast-in: eb-toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-in: eb-dialog-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes eb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes eb-slide-in-right {
+  from {
+    opacity: 0.6;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes eb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes eb-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 
 @layer base {
   html {
-    background-color: var(--eb-canvas);
-    color: var(--eb-ink-body);
+    background-color: var(--color-canvas);
+    color: var(--color-ink-secondary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: rgba(0, 117, 222, 0.1);
@@ -44,13 +93,14 @@
   }
 
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    caret-color: var(--eb-accent);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11" 1, "ss01" 1;
+    caret-color: var(--color-accent);
   }
 
   ::selection {
-    background-color: rgba(0, 117, 222, 0.16);
-    color: var(--eb-ink);
+    background-color: rgba(0, 117, 222, 0.15);
+    color: var(--color-ink);
   }
 
   button,
@@ -61,10 +111,10 @@
     touch-action: manipulation;
   }
 
-  /* Quiet Notion-style thin scrollbars */
+  /* Quiet thin scrollbars */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(49, 48, 46, 0.16) transparent;
+    scrollbar-color: rgba(17, 17, 19, 0.14) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -77,12 +127,12 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: rgba(49, 48, 46, 0.16);
+    background-color: rgba(17, 17, 19, 0.14);
     border-radius: 9999px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(49, 48, 46, 0.28);
+    background-color: rgba(17, 17, 19, 0.26);
   }
 }
 
@@ -101,7 +151,7 @@
   max-width: 68ch;
   font-size: 14.5px;
   line-height: 1.75;
-  color: #31302e;
+  color: var(--color-ink-secondary);
   word-break: break-word;
 }
 .email-html-body img {
@@ -110,12 +160,12 @@
   border-radius: 8px;
 }
 .email-html-body a {
-  color: var(--eb-accent);
+  color: var(--color-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .email-html-body a:hover {
-  color: var(--eb-accent-hover);
+  color: var(--color-accent-hover);
 }
 .email-html-body table {
   max-width: 100%;

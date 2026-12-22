@@ -7,14 +7,14 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 const VARIANT_CLASSES: Record<NonNullable<ButtonProps["variant"]>, string> = {
-  default: "bg-black text-white hover:bg-[#31302E]",
-  accent: "rounded-full bg-[#0075DE] text-white hover:bg-[#005BAB]",
-  secondary: "bg-[#F6F5F4] text-[#31302E] hover:bg-[#F0EFEE]",
+  default: "bg-ink text-white hover:bg-ink-secondary",
+  accent: "rounded-full bg-accent text-white hover:bg-accent-hover",
+  secondary: "bg-sidebar text-ink-secondary hover:bg-hover",
   outline:
-    "border border-[#E6E6E6] bg-white text-[#31302E] hover:border-[#D4D2CE] hover:bg-[#F6F5F4]",
-  ghost: "text-[#615D59] hover:bg-[#F0EFEE] hover:text-black",
-  success: "bg-[#1AAE39] text-white hover:bg-[#15932F]",
-  destructive: "text-[#C8332B] hover:bg-[#FDEBEC]",
+    "border border-hairline bg-canvas text-ink-secondary hover:border-ink-faint/50 hover:bg-sidebar",
+  ghost: "text-ink-muted hover:bg-hover hover:text-ink",
+  success: "bg-success text-white hover:bg-success/90",
+  destructive: "text-urgent hover:bg-urgent-soft",
 };
 
 const SIZE_CLASSES: Record<NonNullable<ButtonProps["size"]>, string> = {
@@ -30,7 +30,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          "inline-flex cursor-pointer items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0075DE]/30 focus-visible:ring-offset-1 focus-visible:ring-offset-white disabled:pointer-events-none disabled:opacity-45",
+          "inline-flex cursor-pointer items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-45",
           SIZE_CLASSES[size],
           VARIANT_CLASSES[variant],
           className
