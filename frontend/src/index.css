@@ -155,8 +155,8 @@
   word-break: break-word;
 }
 .email-html-body img {
-  max-width: 100%;
-  height: auto;
+  max-width: 100% !important;
+  height: auto !important;
   border-radius: 8px;
 }
 .email-html-body a {

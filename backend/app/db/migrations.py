@@ -447,6 +447,29 @@ def _m013_add_email_vectors(conn: sqlite3.Connection) -> None:
     ensure_vector_tables(conn)
 
 
+def _m014_add_email_inline_images(conn: sqlite3.Connection) -> None:
+    """Add email_inline_images table for MIME cid: inline image caching without bloating emails table."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS email_inline_images (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_id     INTEGER NOT NULL,
+            content_id   TEXT NOT NULL,
+            content_type TEXT NOT NULL DEFAULT 'image/png',
+            filename     TEXT NOT NULL DEFAULT '',
+            data         BLOB NOT NULL,
+            size_bytes   INTEGER NOT NULL DEFAULT 0,
+            created_at   TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE,
+            UNIQUE(email_id, content_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_email_inline_images_email
+            ON email_inline_images(email_id);
+        """
+    )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -461,6 +484,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (11, "add_intent_confidence_and_status_update", _m011_add_intent_confidence_and_status_update),
     (12, "add_focus_radars_and_personal_materials", _m012_add_focus_radars_and_personal_materials),
     (13, "add_email_vectors", _m013_add_email_vectors),
+    (14, "add_email_inline_images", _m014_add_email_inline_images),
 ]
 
 

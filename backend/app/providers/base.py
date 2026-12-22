@@ -7,8 +7,18 @@ without touching sync orchestration or AI analysis.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+
+
+@dataclass
+class InlineImage:
+    """Binary payload for a MIME inline image referenced via `cid:` in email HTML."""
+
+    content_id: str
+    content_type: str
+    data: bytes
+    filename: str = ""
 
 
 @dataclass
@@ -26,6 +36,7 @@ class RawEmail:
     references_header: str = ""
     list_unsubscribe: str = ""
     has_attachments: bool = False
+    inline_images: list[InlineImage] = field(default_factory=list)
 
 
 @dataclass
@@ -53,4 +64,9 @@ class MailProvider(ABC):
     def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
         """Fast read-only scan of historical headers (From/Subject/Date) without downloading bodies."""
         del limit
+        return []
+
+    def fetch_inline_images_by_uid(self, uid: str) -> list[InlineImage]:
+        """Read-only on-demand fetch of MIME `cid:` inline images for a single message UID."""
+        del uid
         return []

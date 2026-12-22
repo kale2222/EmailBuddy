@@ -16,8 +16,14 @@ from urllib.parse import urlencode
 
 import httpx
 
-from app.providers.base import HistoryHeaderItem, MailProvider, RawEmail
+from app.providers.base import HistoryHeaderItem, InlineImage, MailProvider, RawEmail
 from app.providers.imap_provider import html_to_clean_text, make_snippet
+from app.providers.inline_images import (
+    MAX_INLINE_IMAGE_BYTES,
+    has_cid_references,
+    infer_safe_image_mime,
+    normalize_cid,
+)
 
 GMAIL_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -64,15 +70,56 @@ def exchange_code_for_tokens(
     }
 
 
-def _decode_b64url(data: str) -> str:
+def _decode_b64url_bytes(data: str) -> bytes:
     if not data:
-        return ""
+        return b""
     padded = data + "=" * (-len(data) % 4)
     try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
-        return raw.decode("utf-8", errors="replace")
+        return base64.urlsafe_b64decode(padded.encode("ascii"))
     except Exception:
-        return ""
+        return b""
+
+
+def _decode_b64url(data: str) -> str:
+    raw = _decode_b64url_bytes(data)
+    return raw.decode("utf-8", errors="replace") if raw else ""
+
+
+def _extract_gmail_inline_parts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect candidate inline image parts with Content-ID / Content-Location from a Gmail payload."""
+    found: list[dict[str, Any]] = []
+    seen_cids: set[str] = set()
+
+    def _walk(part: dict[str, Any]) -> None:
+        hdrs = {
+            (h.get("name") or "").lower(): (h.get("value") or "").strip()
+            for h in (part.get("headers") or [])
+        }
+        cid = normalize_cid(hdrs.get("content-id", ""))
+        if not cid:
+            loc = hdrs.get("content-location", "")
+            if loc and not loc.lower().startswith(("http://", "https://")):
+                cid = normalize_cid(loc)
+
+        body = part.get("body") or {}
+        if cid and cid not in seen_cids and (body.get("data") or body.get("attachmentId")):
+            seen_cids.add(cid)
+            found.append(
+                {
+                    "cid": cid,
+                    "mime_type": (part.get("mimeType") or "").lower(),
+                    "filename": (part.get("filename") or "").strip(),
+                    "data": body.get("data") or "",
+                    "attachment_id": body.get("attachmentId") or "",
+                }
+            )
+
+        for child in part.get("parts") or []:
+            if isinstance(child, dict):
+                _walk(child)
+
+    _walk(payload)
+    return found
 
 
 def _extract_mime_parts(payload: dict[str, Any]) -> tuple[str, str, bool]:
@@ -255,9 +302,72 @@ class GmailOAuthProvider(MailProvider):
                 )
                 if detail_resp.status_code != 200:
                     continue
-                results.append(parse_gmail_message(detail_resp.json()))
+                detail_json = detail_resp.json()
+                parsed = parse_gmail_message(detail_json)
+                if has_cid_references(parsed.body_html):
+                    parsed.inline_images = self._resolve_inline_images_from_payload(
+                        client, headers, mid, detail_json.get("payload") or {}
+                    )
+                results.append(parsed)
 
         return results
+
+    def _resolve_inline_images_from_payload(
+        self,
+        client: httpx.Client,
+        headers: dict[str, str],
+        mid: str,
+        payload: dict[str, Any],
+    ) -> list[InlineImage]:
+        candidates = _extract_gmail_inline_parts(payload)
+        images: list[InlineImage] = []
+        for item in candidates:
+            raw_bytes = b""
+            if item["data"]:
+                raw_bytes = _decode_b64url_bytes(item["data"])
+            elif item["attachment_id"]:
+                att_resp = client.get(
+                    f"{GMAIL_API_BASE}/messages/{mid}/attachments/{item['attachment_id']}",
+                    headers=headers,
+                )
+                if att_resp.status_code == 200:
+                    raw_bytes = _decode_b64url_bytes(att_resp.json().get("data") or "")
+            if not raw_bytes or len(raw_bytes) > MAX_INLINE_IMAGE_BYTES:
+                continue
+            mime = infer_safe_image_mime(
+                item["mime_type"],
+                filename=item["filename"],
+                cid=item["cid"],
+                data=raw_bytes,
+            )
+            if not mime:
+                continue
+            images.append(
+                InlineImage(
+                    content_id=item["cid"],
+                    content_type=mime,
+                    data=raw_bytes,
+                    filename=item["filename"][:255],
+                )
+            )
+        return images
+
+    def fetch_inline_images_by_uid(self, uid: str) -> list[InlineImage]:
+        """Strict read-only Gmail REST fetch of MIME `cid:` inline images for a single message ID."""
+        mid = (uid or "").strip()
+        if not mid:
+            return []
+        with httpx.Client(timeout=self.timeout) as client:
+            headers = self._headers(client)
+            resp = client.get(
+                f"{GMAIL_API_BASE}/messages/{mid}",
+                headers=headers,
+                params={"format": "full"},
+            )
+            if resp.status_code != 200:
+                return []
+            payload = (resp.json() or {}).get("payload") or {}
+            return self._resolve_inline_images_from_payload(client, headers, mid, payload)
 
     def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
         """Fast read-only Gmail metadata scan across INBOX history (headers + snippet only)."""

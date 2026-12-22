@@ -11,7 +11,11 @@ from datetime import date, datetime, timedelta, timezone
 from bs4 import BeautifulSoup
 from imap_tools import AND, MailBox, MailBoxUnencrypted
 
-from app.providers.base import HistoryHeaderItem, MailProvider, RawEmail
+from app.providers.base import HistoryHeaderItem, InlineImage, MailProvider, RawEmail
+from app.providers.inline_images import (
+    extract_inline_images_from_message,
+    has_cid_references,
+)
 
 IMAP_PRESETS = [
     {
@@ -302,6 +306,11 @@ class IMAPProvider(MailProvider):
                 references_header = _header_first("references")[:1000]
                 list_unsubscribe = _header_first("list-unsubscribe")[:500]
                 has_attachments = bool(getattr(msg, "attachments", None))
+                inline_images = (
+                    extract_inline_images_from_message(getattr(msg, "obj", None))
+                    if has_cid_references(body_html)
+                    else []
+                )
 
                 results.append(
                     RawEmail(
@@ -318,6 +327,7 @@ class IMAPProvider(MailProvider):
                         references_header=references_header,
                         list_unsubscribe=list_unsubscribe,
                         has_attachments=has_attachments,
+                        inline_images=inline_images,
                     )
                 )
 
@@ -391,3 +401,28 @@ class IMAPProvider(MailProvider):
 
         items.sort(key=lambda x: x.received_at, reverse=True)
         return items
+
+    def fetch_inline_images_by_uid(self, uid: str) -> list[InlineImage]:
+        """Strict read-only single-message fetch (EXAMINE + BODY.PEEK[]) to extract cid: inline images."""
+        uid_clean = (uid or "").strip()
+        if not uid_clean or not uid_clean.isdigit():
+            return []
+
+        with self._create_mailbox().login(self.email, self.password, initial_folder=None) as mb:
+            mb.folder.set("INBOX", readonly=True)
+            typ, data = mb.client.uid("FETCH", uid_clean, "(BODY.PEEK[])")
+            if typ != "OK" or not data:
+                return []
+            raw_bytes: bytes | None = None
+            for entry in data:
+                if (
+                    isinstance(entry, tuple)
+                    and len(entry) >= 2
+                    and isinstance(entry[1], (bytes, bytearray))
+                ):
+                    raw_bytes = bytes(entry[1])
+                    break
+            if not raw_bytes:
+                return []
+            msg = std_email.message_from_bytes(raw_bytes)
+            return extract_inline_images_from_message(msg)

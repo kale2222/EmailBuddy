@@ -11,7 +11,8 @@ from typing import Any
 from app.db.database import Database, db, utc_now_iso
 from app.db.fts_tokenizer import sync_email_fts_row
 from app.db.migrations import normalize_thread_subject
-from app.providers.base import RawEmail
+from app.providers.base import InlineImage, RawEmail
+from app.providers.inline_images import normalize_cid, rewrite_cid_urls
 
 CROSS_ACCOUNT_SECURITY_ALERT_RE = re.compile(
     r"^(?:[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\s*的\s*)?(重要安全提醒|安全提醒|critical\s+security\s+alert|security\s+alert)\s*$",
@@ -142,8 +143,100 @@ class EmailRepository:
                 if cur.rowcount > 0:
                     inserted += 1
                     if cur.lastrowid:
-                        sync_email_fts_row(conn, int(cur.lastrowid))
+                        new_email_id = int(cur.lastrowid)
+                        sync_email_fts_row(conn, new_email_id)
+                        if mail.inline_images:
+                            self._insert_inline_images_conn(
+                                conn, new_email_id, mail.inline_images, now
+                            )
         return inserted
+
+    @staticmethod
+    def _insert_inline_images_conn(
+        conn: sqlite3.Connection,
+        email_id: int,
+        images: list[InlineImage],
+        now: str,
+    ) -> int:
+        saved = 0
+        for img in images:
+            cid = normalize_cid(img.content_id)
+            if not cid or not img.data:
+                continue
+            cur = conn.execute(
+                """
+                INSERT OR REPLACE INTO email_inline_images (
+                    email_id, content_id, content_type, filename, data, size_bytes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    email_id,
+                    cid,
+                    img.content_type or "image/png",
+                    (img.filename or "")[:255],
+                    sqlite3.Binary(img.data),
+                    len(img.data),
+                    now,
+                ),
+            )
+            if cur.rowcount > 0:
+                saved += 1
+        return saved
+
+    def save_inline_images(self, email_id: int, images: list[InlineImage]) -> int:
+        if not images:
+            return 0
+        now = utc_now_iso()
+        with self.db.connect() as conn:
+            return self._insert_inline_images_conn(conn, email_id, images, now)
+
+    def get_inline_image(self, email_id: int, content_id: str) -> dict[str, Any] | None:
+        cid = normalize_cid(content_id)
+        if not cid:
+            return None
+        with self.db.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT content_id, content_type, filename, data, size_bytes
+                FROM email_inline_images
+                WHERE email_id = ? AND content_id = ?
+                """,
+                (email_id, cid),
+            ).fetchone()
+            if not row:
+                row = conn.execute(
+                    """
+                    SELECT content_id, content_type, filename, data, size_bytes
+                    FROM email_inline_images
+                    WHERE email_id = ? AND lower(content_id) = lower(?)
+                    """,
+                    (email_id, cid),
+                ).fetchone()
+        if not row:
+            return None
+        return {
+            "content_id": row["content_id"],
+            "content_type": row["content_type"],
+            "filename": row["filename"],
+            "data": bytes(row["data"]),
+            "size_bytes": int(row["size_bytes"] or 0),
+        }
+
+    def has_inline_images(self, email_id: int) -> bool:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM email_inline_images WHERE email_id = ? LIMIT 1",
+                (email_id,),
+            ).fetchone()
+        return row is not None
+
+    def get_email_sync_ref(self, email_id: int) -> dict[str, Any] | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT id, account_id, message_uid FROM emails WHERE id = ?",
+                (email_id,),
+            ).fetchone()
+        return dict(row) if row else None
 
     def list_emails(
         self,
@@ -272,6 +365,8 @@ class EmailRepository:
                 return None
 
             detail = self.serialize(row, include_body=True)
+            if detail.get("body_html"):
+                detail["body_html"] = rewrite_cid_urls(detail["body_html"], email_id)
             tkey = (row["thread_key"] or "").strip()
             history_rows = []
             if tkey:
@@ -287,8 +382,15 @@ class EmailRepository:
                     (row["account_id"], tkey, email_id),
                 ).fetchall()
 
-        detail["thread_history"] = [dict(h) for h in history_rows]
-        detail["thread_count"] = 1 + len(history_rows)
+        history_items: list[dict[str, Any]] = []
+        for h in history_rows:
+            item = dict(h)
+            if item.get("body_html"):
+                item["body_html"] = rewrite_cid_urls(item["body_html"], int(item["id"]))
+            history_items.append(item)
+
+        detail["thread_history"] = history_items
+        detail["thread_count"] = 1 + len(history_items)
         return detail
 
     def list_unnotified_urgent(self, hours: int = 24) -> list[dict[str, Any]]:

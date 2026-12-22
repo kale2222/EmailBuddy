@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agent.schemas import EmailCategory
@@ -11,6 +11,7 @@ from app.db.database import db
 from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.feedback_repo import FeedbackRepository
 from app.services.briefing_refresher import briefing_refresher
+from app.services.inline_image_service import resolve_inline_image
 from app.services.job_manager import job_manager
 from app.services.sync_service import analyze_pending_emails, run_sync_and_analyze
 
@@ -160,6 +161,25 @@ def reanalyze_emails(
         "analyzed_failed": failed,
         "ai_skipped_reason": skipped,
     }
+
+
+@router.get("/{email_id}/cid")
+def get_email_inline_image(
+    email_id: int,
+    id: str = Query(..., min_length=1, max_length=512),
+) -> Response:
+    resolved = resolve_inline_image(email_id, id, database=db)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="内嵌图片不存在")
+    data, content_type = resolved
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, max-age=604800",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/{email_id}")

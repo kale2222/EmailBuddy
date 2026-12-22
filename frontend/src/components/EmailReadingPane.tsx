@@ -21,11 +21,35 @@ import { getTimeStatus } from "../utils/timeStatus";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
+let emailPurifyHookRegistered = false;
+
+function ensureEmailPurifyHook(): void {
+  if (emailPurifyHookRegistered) return;
+  emailPurifyHookRegistered = true;
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.tagName === "IMG") {
+      // Prevent hotlink 403s from external Chinese CDNs (WeChat/QQ/campus) and protect privacy
+      const src = node.getAttribute("src") || "";
+      if (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("//")) {
+        node.setAttribute("referrerpolicy", "no-referrer");
+      }
+      if (!node.getAttribute("loading")) {
+        node.setAttribute("loading", "lazy");
+      }
+    } else if (node.tagName === "A") {
+      node.setAttribute("target", "_blank");
+      node.setAttribute("rel", "noopener noreferrer");
+    }
+  });
+}
+
 function sanitizeEmailHtml(html?: string): string {
   if (!html) return "";
+  ensureEmailPurifyHook();
   return DOMPurify.sanitize(html, {
     FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
     FORBID_ATTR: ["onerror", "onload", "onclick"],
+    ADD_ATTR: ["target", "rel", "referrerpolicy", "loading"],
   });
 }
 
