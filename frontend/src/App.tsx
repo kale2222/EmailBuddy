@@ -113,6 +113,8 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<"accounts" | "ai" | "rules">("accounts");
   const [profileReadiness, setProfileReadiness] = useState<ProfileBootstrapReadiness | null>(null);
   const [profileToastDismissed, setProfileToastDismissed] = useState(false);
+  const [dismissedErrorText, setDismissedErrorText] = useState<string | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: settings = null } = useSettings();
@@ -150,34 +152,49 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Cleanup drag-resize listeners & body styles on unmount
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
+
   // Resizable middle stream splitter drag handling
-  const startResize = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isResizingRef.current = true;
-    const startX = e.clientX;
-    const startWidth = listWidth;
+  const startResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      resizeCleanupRef.current?.();
+      isResizingRef.current = true;
+      const startX = e.clientX;
+      const startWidth = listWidth;
 
-    const onMouseMove = (ev: MouseEvent) => {
-      if (!isResizingRef.current) return;
-      const next = Math.min(
-        MAX_LIST_WIDTH,
-        Math.max(MIN_LIST_WIDTH, startWidth + (ev.clientX - startX))
-      );
-      setListWidth(next);
-    };
-    const onMouseUp = () => {
-      isResizingRef.current = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
+      const onMouseMove = (ev: MouseEvent) => {
+        if (!isResizingRef.current) return;
+        const next = Math.min(
+          MAX_LIST_WIDTH,
+          Math.max(MIN_LIST_WIDTH, startWidth + (ev.clientX - startX))
+        );
+        setListWidth(next);
+      };
+      const cleanup = () => {
+        isResizingRef.current = false;
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", cleanup);
+        window.removeEventListener("blur", cleanup);
+        resizeCleanupRef.current = null;
+      };
 
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [listWidth]);
+      resizeCleanupRef.current = cleanup;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", cleanup);
+      window.addEventListener("blur", cleanup);
+    },
+    [listWidth]
+  );
 
   // Auto-dismiss transient status toast after 5s
   useEffect(() => {
@@ -429,11 +446,12 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (settingsOpen) return;
         e.preventDefault();
         setPaletteOpen((v) => !v);
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
 
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -453,6 +471,9 @@ export default function App() {
         }
         return;
       }
+
+      // Do not trigger list shortcuts behind an open mobile Sheet unless reading an email
+      if (!isWideScreen && mobileSheetOpen && rightMode !== "reading") return;
 
       if (e.key === "/") {
         e.preventDefault();
@@ -493,10 +514,18 @@ export default function App() {
       }
 
       const activeId = selectedEmailId ?? focusedEmailId;
-      const currentItem = navigableEmails.find((item) => item.id === activeId);
+      const currentItem =
+        navigableEmails.find((item) => item.id === activeId) ??
+        (selectedEmailId !== null ? activeEmail : null);
       if (!currentItem) return;
 
       if (e.key === "Enter") {
+        const isInteractiveFocus = Boolean(
+          target?.closest(
+            "button, a, [role='button'], [role='menuitem'], [role='menuitemradio'], [role='tab']"
+          )
+        );
+        if (isInteractiveFocus) return;
         e.preventDefault();
         openEmail(currentItem);
       } else if (e.key === "e") {
@@ -524,6 +553,7 @@ export default function App() {
     navigableEmails,
     selectedEmailId,
     focusedEmailId,
+    activeEmail,
     openEmail,
     updateState,
   ]);
@@ -646,8 +676,8 @@ export default function App() {
   }
 
   const initialLoading = accountsLoading || (emailsLoading && emails.length === 0);
-  const activeToast =
-    banner || (emailsError ? `后端连接失败：${(emailsError as Error).message}` : null);
+  const errorToastText = emailsError ? `后端连接失败：${(emailsError as Error).message}` : null;
+  const activeToast = banner || (errorToastText && errorToastText !== dismissedErrorText ? errorToastText : null);
 
   const showProfileToast =
     !activeToast &&
@@ -711,10 +741,7 @@ export default function App() {
             type="button"
             role="tab"
             aria-selected={effectiveRightMode === "agent"}
-            onClick={() => {
-              setAgentContextEmail(activeEmail);
-              setRightMode("agent");
-            }}
+            onClick={() => setRightMode("agent")}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
               effectiveRightMode === "agent"
                 ? "bg-canvas font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
@@ -727,19 +754,6 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="打开命令面板（⌘K）"
-            className="hidden h-7 cursor-pointer items-center gap-1.5 rounded-[6px] border border-hairline bg-canvas px-2.5 text-xs text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 sm:inline-flex"
-          >
-            <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>搜索</span>
-            <kbd className="rounded bg-sidebar px-1 py-px font-sans text-[10px] text-ink-faint">
-              ⌘K
-            </kbd>
-          </button>
-
           {accounts.length > 0 && (
             <Button
               variant="accent"
@@ -759,55 +773,70 @@ export default function App() {
               <span>{isRunning ? "同步中" : "同步"}</span>
             </Button>
           )}
+
+          {!isWideScreen && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setMobileSheetOpen(false)}
+              aria-label="关闭工作区"
+              title="关闭"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </header>
     );
   }
 
   function renderRightPaneBody() {
-    if (effectiveRightMode === "agent") {
-      return (
-        <AgentPanel
-          active={isWideScreen || mobileSheetOpen}
-          contextEmail={agentContextEmail}
-          pendingPrompt={agentPendingPrompt}
-          onConsumePendingPrompt={() => setAgentPendingPrompt(null)}
-          onClearContextEmail={() => setAgentContextEmail(null)}
-          onOpenEmailId={openEmailById}
-        />
-      );
-    }
-
-    if (effectiveRightMode === "reading" && selectedEmailId !== null) {
-      return (
-        <EmailReadingPane
-          email={activeEmail}
-          loading={readingLoading}
-          onBackToBriefing={
-            isWideScreen
-              ? () => {
-                  setSelectedEmailId(null);
-                  setRightMode("briefing");
-                }
-              : () => setMobileSheetOpen(false)
-          }
-          onToggleHandled={handleToggleHandled}
-          onToggleStarred={handleToggleStarred}
-          onCorrectCategory={handleCorrectCategory}
-          onQuickSenderRule={handleQuickSenderRule}
-          onAskAgent={(item, initialPrompt) => openAgent(item, initialPrompt)}
-        />
-      );
-    }
-
+    const isAgentVisible = effectiveRightMode === "agent";
     return (
-      <BriefingFrontpage
-        accountId={selectedAccountId}
-        timeWindow={timeWindow}
-        emails={emails}
-        onOpenEmailId={openEmailById}
-        onAskAgent={(prompt) => openAgent(null, prompt)}
-      />
+      <div className="relative h-full">
+        {/* Keep AgentPanel mounted to preserve streaming state & unsent input across tab switches */}
+        <div className={isAgentVisible ? "h-full" : "hidden"}>
+          <AgentPanel
+            active={isAgentVisible && (isWideScreen || mobileSheetOpen)}
+            contextEmail={agentContextEmail}
+            pendingPrompt={agentPendingPrompt}
+            onConsumePendingPrompt={() => setAgentPendingPrompt(null)}
+            onClearContextEmail={() => setAgentContextEmail(null)}
+            onOpenEmailId={openEmailById}
+          />
+        </div>
+
+        {!isAgentVisible && effectiveRightMode === "reading" && selectedEmailId !== null && (
+          <EmailReadingPane
+            email={activeEmail}
+            loading={readingLoading}
+            onBackToBriefing={
+              isWideScreen
+                ? () => {
+                    setSelectedEmailId(null);
+                    setRightMode("briefing");
+                  }
+                : () => setMobileSheetOpen(false)
+            }
+            backLabel={isWideScreen ? "返回晨报" : "返回列表"}
+            onToggleHandled={handleToggleHandled}
+            onToggleStarred={handleToggleStarred}
+            onCorrectCategory={handleCorrectCategory}
+            onQuickSenderRule={handleQuickSenderRule}
+            onAskAgent={(item, initialPrompt) => openAgent(item, initialPrompt)}
+          />
+        )}
+
+        {!isAgentVisible && (effectiveRightMode === "briefing" || selectedEmailId === null) && (
+          <BriefingFrontpage
+            accountId={selectedAccountId}
+            timeWindow={timeWindow}
+            emails={emails}
+            onOpenEmailId={openEmailById}
+            onAskAgent={(prompt) => openAgent(null, prompt)}
+          />
+        )}
+      </div>
     );
   }
 
@@ -1169,7 +1198,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setNoiseExpanded((v) => !v)}
-                      className="flex h-9 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-4 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
+                      className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-4 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
                     >
                       <span className="flex min-w-0 items-center gap-1.5 truncate">
                         {noiseExpanded ? (
@@ -1257,7 +1286,13 @@ export default function App() {
           <span className="leading-relaxed">{activeToast}</span>
           <button
             type="button"
-            onClick={() => setBanner(null)}
+            onClick={() => {
+              if (banner) {
+                setBanner(null);
+              } else if (errorToastText) {
+                setDismissedErrorText(errorToastText);
+              }
+            }}
             aria-label="关闭提示"
             className="shrink-0 cursor-pointer rounded p-0.5 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
           >

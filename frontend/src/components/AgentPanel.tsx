@@ -120,6 +120,43 @@ export function AgentPanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const historyBtnRef = useRef<HTMLButtonElement | null>(null);
+  const historyMenuRef = useRef<HTMLDivElement | null>(null);
+  const loadedContextKeyRef = useRef<string | null>(null);
+  const skipNextLoadRef = useRef(false);
+  const pendingTimerRef = useRef<number | null>(null);
+
+  // Abort any in-flight stream & clear pending timer on unmount
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Close history dropdown on click-outside or Escape
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      const t = ev.target as Node;
+      if (historyMenuRef.current?.contains(t) || historyBtnRef.current?.contains(t)) return;
+      setHistoryOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.stopPropagation();
+        setHistoryOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [historyOpen]);
 
   const refreshSessions = useCallback(async () => {
     try {
@@ -130,10 +167,24 @@ export function AgentPanel({
     }
   }, []);
 
-  // Load appropriate session whenever drawer opens or contextEmail changes
+  // Load appropriate session only when context actually changes (preserves active stream & unsent input across tab switches)
   useEffect(() => {
     if (!active) return;
+    const contextKey = contextEmail ? `email:${contextEmail.id}` : "global";
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 140);
+
+    if (skipNextLoadRef.current) {
+      skipNextLoadRef.current = false;
+      loadedContextKeyRef.current = contextKey;
+      return () => window.clearTimeout(timer);
+    }
+
+    if (loadedContextKeyRef.current === contextKey) {
+      return () => window.clearTimeout(timer);
+    }
+
     let cancelled = false;
+    loadedContextKeyRef.current = contextKey;
 
     async function load() {
       setErrorText(null);
@@ -154,7 +205,6 @@ export function AgentPanel({
           }
         }
       } else {
-        // Global mode: restore latest global session if we aren't already viewing one
         try {
           const res = await api.listAgentSessions(false);
           if (cancelled) return;
@@ -179,10 +229,9 @@ export function AgentPanel({
     }
 
     load();
-    const timer = setTimeout(() => inputRef.current?.focus(), 160);
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
     };
   }, [active, contextEmail?.id, refreshSessions]);
 
@@ -295,20 +344,27 @@ export function AgentPanel({
     [streaming, activeSession, contextEmail, refreshSessions]
   );
 
-  // Trigger pending quick prompt if user clicked "帮我拟回复" from EmailDrawer
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+
+  // Trigger pending quick prompt without cancelling timer when parent clears pendingPrompt
   useEffect(() => {
     if (!active || !pendingPrompt || streaming) return;
     const promptToSend = pendingPrompt;
     onConsumePendingPrompt();
-    // Wait briefly so session load settles first
-    const timer = setTimeout(() => {
-      sendMessage(promptToSend);
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [active, pendingPrompt, streaming, onConsumePendingPrompt, sendMessage]);
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+    }
+    pendingTimerRef.current = window.setTimeout(() => {
+      pendingTimerRef.current = null;
+      sendMessageRef.current(promptToSend);
+    }, 200);
+  }, [active, pendingPrompt, streaming, onConsumePendingPrompt]);
 
   async function handleNewGlobalChat() {
     abortRef.current?.abort();
+    skipNextLoadRef.current = true;
+    loadedContextKeyRef.current = "global";
     onClearContextEmail();
     setHistoryOpen(false);
     setErrorText(null);
@@ -332,6 +388,8 @@ export function AgentPanel({
     setHistoryOpen(false);
     setErrorText(null);
     if (!session.email_id) {
+      skipNextLoadRef.current = true;
+      loadedContextKeyRef.current = "global";
       onClearContextEmail();
     }
     try {
@@ -374,12 +432,15 @@ export function AgentPanel({
           </div>
           <div className="flex items-center gap-1">
             <button
+              ref={historyBtnRef}
               type="button"
               onClick={() => {
                 setHistoryOpen((v) => !v);
                 if (!historyOpen) refreshSessions();
               }}
               aria-label="历史对话"
+              aria-expanded={historyOpen}
+              aria-haspopup="menu"
               title="历史对话"
               className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[12px] text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 ${historyOpen ? "bg-hover text-ink" : ""}`}
             >
@@ -400,7 +461,10 @@ export function AgentPanel({
 
           {/* History Dropdown */}
           {historyOpen && (
-            <div className="absolute top-full right-4 left-4 z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-hairline bg-canvas p-1.5">
+            <div
+              ref={historyMenuRef}
+              className="absolute top-full right-4 left-4 z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-hairline bg-canvas p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.09)]"
+            >
               <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-ink-faint">
                 <span>近期对话记录</span>
                 <span className="tabular-nums">{sessions.length} 条</span>
@@ -613,6 +677,7 @@ export function AgentPanel({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   sendMessage(input);

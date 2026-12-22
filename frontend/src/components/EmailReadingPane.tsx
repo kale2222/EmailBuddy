@@ -33,6 +33,7 @@ export interface EmailReadingPaneProps {
   email: EmailItem | null;
   loading: boolean;
   onBackToBriefing?: () => void;
+  backLabel?: string;
   onToggleHandled: (email: EmailItem) => void;
   onToggleStarred: (email: EmailItem) => void;
   onCorrectCategory: (email: EmailItem, category: EmailCategory) => void;
@@ -79,6 +80,7 @@ export function EmailReadingPane({
   email,
   loading,
   onBackToBriefing,
+  backLabel = "返回晨报",
   onToggleHandled,
   onToggleStarred,
   onCorrectCategory,
@@ -145,7 +147,7 @@ export function EmailReadingPane({
                 className="-ml-2 mr-1 text-ink-muted hover:text-ink"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                返回晨报
+                {backLabel}
               </Button>
             )}
             <Badge variant="secondary">{email.account_name}</Badge>

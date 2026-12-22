@@ -101,15 +101,19 @@ export function EmailCard({
       setMenuOpen(false);
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setMenuOpen(false);
+      if (ev.key === "Escape") {
+        ev.stopPropagation();
+        ev.preventDefault();
+        setMenuOpen(false);
+      }
     };
     const onScroll = () => setMenuOpen(false);
     window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [menuOpen]);
@@ -165,7 +169,7 @@ export function EmailCard({
   return (
     <article
       data-email-id={email.id}
-      aria-selected={selected}
+      data-selected={selected}
       className={`group relative flex min-h-[58px] items-stretch transition-colors duration-150 ${
         selected ? "bg-selected" : "bg-canvas hover:bg-hover/70"
       }`}
@@ -173,6 +177,7 @@ export function EmailCard({
       {/* Main clickable surface: anchor column + 2-line content */}
       <button
         type="button"
+        aria-current={selected ? "true" : undefined}
         onClick={() => onOpen(email)}
         title={analysis ? email.subject : undefined}
         className={`flex min-w-0 flex-1 cursor-pointer items-start py-2.5 pl-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30 ${
