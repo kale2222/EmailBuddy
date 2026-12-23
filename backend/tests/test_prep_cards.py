@@ -17,6 +17,7 @@ from app.providers.base import RawEmail
 from app.services import prep_card_service as svc
 from app.services.prep_card_service import (
     PrepSynthesis,
+    build_deterministic_checklist,
     extract_meeting_info,
     get_or_build_prep_cards,
     list_upcoming_prep_candidates,
@@ -57,6 +58,8 @@ def _add_email(
     received_at: datetime | None = None,
     has_attachments: bool = False,
     category: str | None = "action_required",
+    event_subtype: str | None = None,
+    relevance_score: int = 3,
     summary: str = "",
     event_time: str | None = None,
     event_end_at: str | None = None,
@@ -100,6 +103,8 @@ def _add_email(
             event_time=event_time,
             event_end_at=event_end_at,
             event_location=event_location,
+            event_subtype=event_subtype,
+            relevance_score=relevance_score,
             tags=[],
             model_used="test",
             prompt_version="test",
@@ -193,6 +198,7 @@ def test_upcoming_window_filtering_and_sorting(tmp_path: Path) -> None:
     def iso(hours: float) -> str:
         return (now + timedelta(hours=hours)).isoformat()
 
+    # Channel C: action_required
     e_recent_past = _add_email(
         database, acc["id"], uid="w-past", subject="项目复盘会议",
         body="复盘会", event_end_at=iso(-1),
@@ -201,14 +207,19 @@ def test_upcoming_window_filtering_and_sorting(tmp_path: Path) -> None:
         database, acc["id"], uid="w-interview", subject="AI产品实习面试邀约",
         body=TENCENT_BODY, event_end_at=iso(3),
     )
+    # Channel B: active radar + relevance >= 4
     e_radar = _add_email(
         database, acc["id"], uid="w-radar", subject="秋季招聘活动通知",
-        body="招聘活动", category="fyip", matched_radar_ids=[7], event_end_at=iso(8),
+        body="招聘活动", category="fyip", matched_radar_ids=[7],
+        relevance_score=4, event_end_at=iso(8),
     )
-    e_keyword = _add_email(
-        database, acc["id"], uid="w-keyword", subject="毕业答辩安排",
-        body="答辩安排", category="fyip", event_end_at=iso(10),
+    # Channel D: real meeting URL + relevance >= 4
+    e_meeting = _add_email(
+        database, acc["id"], uid="w-meeting", subject="线上同步会",
+        body="Zoom: https://us02web.zoom.us/j/81234567890",
+        category="event_opportunity", relevance_score=4, event_end_at=iso(10),
     )
+    # Channel A: explicitly starred
     e_starred = _add_email(
         database, acc["id"], uid="w-starred", subject="社团换届大会",
         body="换届大会", category="event_opportunity", is_starred=True, event_end_at=iso(20),
@@ -219,18 +230,118 @@ def test_upcoming_window_filtering_and_sorting(tmp_path: Path) -> None:
     _add_email(database, acc["id"], uid="w-snoozed", subject="稍后处理会议", body="稍后", event_end_at=iso(6), snoozed_until=iso(24))
     _add_email(database, acc["id"], uid="w-noise", subject="面试技巧推广", body="广告", category="noise", event_end_at=iso(4))
     _add_email(database, acc["id"], uid="w-old", subject="过期会议", body="过期", event_end_at=iso(-3))
-    _add_email(database, acc["id"], uid="w-lowvalue", subject="普通讲座通知", body="讲座", category="fyip", event_end_at=iso(12))
+    _add_email(database, acc["id"], uid="w-lowvalue", subject="普通答辩安排", body="答辩", category="fyip", relevance_score=3, event_end_at=iso(12))
 
     candidates = list_upcoming_prep_candidates(database, now=now)
-    assert [c["id"] for c in candidates] == [e_recent_past, e_interview, e_radar, e_keyword]
+    assert [c["id"] for c in candidates] == [e_recent_past, e_interview, e_radar, e_meeting]
 
     wider = list_upcoming_prep_candidates(database, now=now, limit=10)
-    assert [c["id"] for c in wider] == [e_recent_past, e_interview, e_radar, e_keyword, e_starred]
+    assert [c["id"] for c in wider] == [e_recent_past, e_interview, e_radar, e_meeting, e_starred]
 
     # Strictly read-only: scanner must not create prep cards or mutate emails.
     with database.connect() as conn:
         assert conn.execute("SELECT COUNT(*) AS n FROM prep_cards").fetchone()["n"] == 0
         assert conn.execute("SELECT COUNT(*) AS n FROM emails").fetchone()["n"] == 11
+
+
+def test_commitment_gate_vetos_and_channels(tmp_path: Path) -> None:
+    database = _make_db(tmp_path)
+    acc = _make_account(database)
+    now = datetime.now(timezone.utc)
+    soon = (now + timedelta(hours=6)).isoformat()
+
+    # 1. Unstarred academic lecture with "1141会议室" and low relevance MUST be excluded.
+    lec_id = _add_email(
+        database, acc["id"], uid="cg-lec",
+        subject="前沿讲座：1141会议室",
+        body="欢迎参加本周学术讲座，地点：1141会议室。",
+        category="event_opportunity",
+        event_subtype="academic_lecture",
+        event_location="1141会议室",
+        relevance_score=2,
+        event_end_at=soon,
+        is_starred=False,
+    )
+    # 2. Unstarred academic lecture even with radar/action/meeting URL is vetoed.
+    _add_email(
+        database, acc["id"], uid="cg-lec-veto",
+        subject="学术讲座（线上）",
+        body=TENCENT_BODY,
+        category="action_required",
+        event_subtype="academic_lecture",
+        matched_radar_ids=[1],
+        relevance_score=5,
+        event_end_at=soon,
+        is_starred=False,
+    )
+    # 3. Unstarred event_opportunity with relevance=3 and no meeting URL MUST be excluded.
+    _add_email(
+        database, acc["id"], uid="cg-ev-low",
+        subject="校园分享会",
+        body="线下分享会，欢迎参与。",
+        category="event_opportunity",
+        relevance_score=3,
+        event_end_at=soon,
+        is_starred=False,
+    )
+    # 4. action_required upcoming email MUST be included (Channel C).
+    action_id = _add_email(
+        database, acc["id"], uid="cg-action",
+        subject="提交中期检查材料",
+        body="请按时参加评审并提交材料。",
+        category="action_required",
+        relevance_score=3,
+        event_end_at=soon,
+    )
+    # 5. High-relevance (4) email with real Zoom URL MUST be included (Channel D).
+    zoom_id = _add_email(
+        database, acc["id"], uid="cg-zoom",
+        subject="行业交流线上圆桌",
+        body="参会链接：https://us02web.zoom.us/j/88887777666",
+        category="event_opportunity",
+        relevance_score=4,
+        event_end_at=soon,
+    )
+
+    ids = [c["id"] for c in list_upcoming_prep_candidates(database, now=now, limit=10)]
+    assert lec_id not in ids
+    assert action_id in ids
+    assert zoom_id in ids
+    assert len(ids) == 2
+
+    # Once user stars the academic lecture, Channel A includes it.
+    EmailRepository(database).update_state(lec_id, is_starred=True)
+    ids_after_star = [c["id"] for c in list_upcoming_prep_candidates(database, now=now, limit=10)]
+    assert lec_id in ids_after_star
+    assert len(ids_after_star) == 3
+
+
+def test_build_deterministic_checklist_zero_fluff() -> None:
+    assert (
+        build_deterministic_checklist(
+            meeting_url=None,
+            meeting_code=None,
+            location="1141会议室",
+            related_count=0,
+            has_attachments=False,
+        )
+        == []
+    )
+    assert build_deterministic_checklist(
+        meeting_url="https://meeting.tencent.com/dm/AbCdEf123456",
+        related_count=2,
+        has_attachments=True,
+    ) == [
+        "核对会议链接与接入码",
+        "回顾同主题往来邮件（2 封）",
+        "查看邮件附件材料",
+    ]
+    assert build_deterministic_checklist(
+        meeting_url=None,
+        meeting_code="123456789",
+        related_count=0,
+        has_attachments=False,
+    ) == ["核对会议链接与接入码"]
 
 
 # ---------------------------------------------------------------------------
@@ -442,5 +553,5 @@ def test_llm_error_falls_back_to_deterministic(tmp_path: Path, monkeypatch) -> N
 
     cards = get_or_build_prep_cards(database, now=now)
     assert len(cards) == 1
-    assert 2 <= len(cards[0]["checklist"]) <= 4
+    assert cards[0]["checklist"] == []
     assert cards[0]["event_title"] == "答辩安排"
