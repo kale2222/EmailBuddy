@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { FocusRadarSection } from "./FocusRadarSection";
 import { MaterialsSection } from "./MaterialsSection";
 import { ProfileCardsSection } from "./ProfileCardsSection";
+import { StyleProfileSection } from "./StyleProfileSection";
 
 interface SettingsModalProps {
   open: boolean;
@@ -888,6 +889,11 @@ export function SettingsModal({
 
               {/* v2.1 Lightweight Personal Text Materials */}
               <MaterialsSection />
+
+              {/* Personal Writing Style learned from sent emails */}
+              <div className="border-t border-hairline-soft pt-5">
+                <StyleProfileSection />
+              </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
