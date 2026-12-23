@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -15,8 +16,10 @@ import type {
   AgentSession,
   DraftTone,
   EmailItem,
+  LocalActionProposal,
   ReplyDraft,
 } from "../types";
+import { ActionProposalCard } from "./ActionProposalCard";
 import { DraftCard } from "./DraftCard";
 
 export interface AgentPanelProps {
@@ -29,18 +32,20 @@ export interface AgentPanelProps {
 }
 
 const GLOBAL_SUGGESTIONS = [
-  "帮我看一下这周学校有什么好玩的活动？",
-  "我最近的实习、面试和投递进展怎么样？",
-  "明后天有哪些需要注意的截止时间或校园通知？",
-  "这周有没有和计算机 / AI 相关的讲座？",
+  "这周有哪些重要的待办、会议或截止时间？",
+  "帮我查一下最近和某位联系人或某个主题的往返邮件",
+  "把常发推广邮件的发件人屏蔽掉，或帮我开启一个专题追踪",
+  "结合我平时的写作风格，帮我起草一封跟进邮件",
 ];
 
 const EMAIL_SUGGESTIONS = [
   "这封邮件的核心要点和需要我做的事是什么？",
   "帮我拟一封正式礼貌的回复草稿",
-  "查一下这周我有没有和它时间冲突的活动或面试",
+  "查一下这周我有没有和它时间冲突的安排",
   "帮我查一下以前和对方有没有相关往返邮件",
 ];
+
+const EMAIL_ATTACHMENT_SUGGESTION = "帮我提炼这封邮件和附件里的核心信息";
 
 const TONE_LABEL: Record<DraftTone, string> = {
   formal: "正式礼貌",
@@ -113,9 +118,12 @@ export function AgentPanel({
   const [statusText, setStatusText] = useState<string>("");
   const [streamContent, setStreamContent] = useState("");
   const [streamDraft, setStreamDraft] = useState<ReplyDraft | null>(null);
+  const [streamProposal, setStreamProposal] = useState<LocalActionProposal | null>(null);
   const [streamCitations, setStreamCitations] = useState<AgentCitation[]>([]);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+
+  const queryClient = useQueryClient();
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -240,7 +248,7 @@ export function AgentPanel({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages.length, streamContent, statusText, streamDraft]);
+  }, [messages.length, streamContent, statusText, streamDraft, streamProposal]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
@@ -254,6 +262,7 @@ export function AgentPanel({
       setStatusText("正在思考…");
       setStreamContent("");
       setStreamDraft(null);
+      setStreamProposal(null);
       setStreamCitations([]);
 
       const tempId = -Date.now();
@@ -301,6 +310,7 @@ export function AgentPanel({
               setStreamContent((prev) => prev + chunk);
             },
             onDraft: (d) => setStreamDraft(d),
+            onActionProposal: (p) => setStreamProposal(p),
             onCitations: (items) => setStreamCitations(items),
             onDone: (done) => {
               const assistantMsg: AgentMessage = {
@@ -310,12 +320,14 @@ export function AgentPanel({
                 content: done.content,
                 citations: done.citations || [],
                 draft: done.draft || null,
+                action_proposal: done.action_proposal || null,
                 latency_ms: done.latency_ms,
                 created_at: new Date().toISOString(),
               };
               setMessages((prev) => [...prev, assistantMsg]);
               setStreamContent("");
               setStreamDraft(null);
+              setStreamProposal(null);
               setStreamCitations([]);
               setStatusText("");
               refreshSessions();
@@ -325,6 +337,7 @@ export function AgentPanel({
               setErrorText(msg);
               setLastFailedPrompt(text);
               setStatusText("");
+              setStreamProposal(null);
             },
           },
           controller.signal
@@ -335,6 +348,7 @@ export function AgentPanel({
           setErrorText((err as Error).message || "网络连接中断，请重试");
           setLastFailedPrompt(text);
         }
+        setStreamProposal(null);
       } finally {
         setStreaming(false);
         setStatusText("");
@@ -370,6 +384,7 @@ export function AgentPanel({
     setErrorText(null);
     setStreamContent("");
     setStreamDraft(null);
+    setStreamProposal(null);
     setStreamCitations([]);
     try {
       const res = await api.createAgentSession({ title: "新对话", email_id: null });
@@ -419,8 +434,40 @@ export function AgentPanel({
     sendMessage(`请把刚才那封草稿调整为「${TONE_LABEL[tone]}」语气，保持核心意思不变。`);
   }
 
+  const handleConfirmAction = useCallback(
+    async (messageId: number) => {
+      const res = await api.confirmAgentAction(messageId);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId ? { ...m, action_proposal: res.action_proposal } : m
+        )
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["emails"] }),
+        queryClient.invalidateQueries({ queryKey: ["rules"] }),
+        queryClient.invalidateQueries({ queryKey: ["radars"] }),
+        queryClient.invalidateQueries({ queryKey: ["briefing"] }),
+        queryClient.invalidateQueries({ queryKey: ["prepCards"] }),
+      ]);
+    },
+    [queryClient]
+  );
+
+  const handleDismissAction = useCallback(async (messageId: number) => {
+    const res = await api.dismissAgentAction(messageId);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, action_proposal: res.action_proposal } : m
+      )
+    );
+  }, []);
+
   const isEmailBound = Boolean(contextEmail || activeSession?.email_id);
-  const suggestions = isEmailBound ? EMAIL_SUGGESTIONS : GLOBAL_SUGGESTIONS;
+  const suggestions = isEmailBound
+    ? contextEmail?.has_attachments
+      ? [EMAIL_ATTACHMENT_SUGGESTION, ...EMAIL_SUGGESTIONS]
+      : EMAIL_SUGGESTIONS
+    : GLOBAL_SUGGESTIONS;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
@@ -585,6 +632,14 @@ export function AgentPanel({
                           onChangeTone={handleChangeDraftTone}
                         />
                       )}
+                      {m.action_proposal && (
+                        <ActionProposalCard
+                          proposal={m.action_proposal}
+                          messageId={m.id}
+                          onConfirm={handleConfirmAction}
+                          onDismiss={handleDismissAction}
+                        />
+                      )}
                       {m.citations && m.citations.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {m.citations.map((c) => (
@@ -627,6 +682,13 @@ export function AgentPanel({
                       draft={streamDraft}
                       disabled
                       onChangeTone={handleChangeDraftTone}
+                    />
+                  )}
+                  {streamProposal && (
+                    <ActionProposalCard
+                      proposal={streamProposal}
+                      onConfirm={handleConfirmAction}
+                      onDismiss={handleDismissAction}
                     />
                   )}
                   {streamCitations.length > 0 && (
