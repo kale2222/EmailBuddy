@@ -5,7 +5,8 @@ High-recall principle:
   so summary, deadlines (event_time/event_end_at), and location are still extracted, while
   VIP acts as a post-LLM floor guaranteeing action_required & relevance_score=5.
 - Never auto-block university (.edu.cn / .edu) emails via generic newsletter/unsubscribe heuristics.
-- Never auto-block emails containing high-stakes academic/interview/deadline keywords.
+- Never auto-block emails containing high-stakes academic/career or life/workplace keywords
+  (deadlines, interviews, bills, flights, contracts, meetings, appointments, ...).
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from dataclasses import dataclass
 from typing import Any
 
 HIGH_STAKES_GUARD_RE = re.compile(
-    r"(面试|笔试|offer|录用|答辩|开题|论文|作业|考试|成绩|奖学金|补助|截止|ddl|deadline|导师|教授|讲座|黑客松|竞赛)",
+    r"(面试|笔试|offer|录用|答辩|开题|论文|作业|考试|成绩|奖学金|补助|截止|ddl|deadline|导师|教授|讲座|黑客松|竞赛"
+    r"|账单|还款|信用卡|发票|机票|航班|火车|酒店|行程|签证|护照|合同|签约|审批|报销|工资|薪资|体检|会议|预约|税务|社保|公积金"
+    r"|invoice|billing|flight|itinerary|visa|contract|payroll|meeting|appointment)",
     re.IGNORECASE,
 )
 

@@ -10,7 +10,9 @@ from app.agent.schemas import EmailCategory
 from app.db.database import db
 from app.db.repositories.email_repo import EmailRepository
 from app.db.repositories.feedback_repo import FeedbackRepository
+from app.db.repositories.rule_repo import RuleRepository
 from app.services.briefing_refresher import briefing_refresher
+from app.services.calendar_ics import build_email_ics
 from app.services.inline_image_service import resolve_inline_image
 from app.services.job_manager import job_manager
 from app.services.sync_service import analyze_pending_emails, run_sync_and_analyze
@@ -23,6 +25,13 @@ feedback_repo = FeedbackRepository()
 class EmailStateUpdate(BaseModel):
     is_handled: bool | None = None
     is_starred: bool | None = None
+    snoozed_until: str | None = None
+    clear_snooze: bool = False
+
+
+class BatchStateUpdate(BaseModel):
+    email_ids: list[int]
+    is_handled: bool
 
 
 class CategoryCorrectionRequest(BaseModel):
@@ -48,6 +57,7 @@ def list_emails(
     group_threads: bool = Query(default=True),
     hide_handled: bool = Query(default=False),
     only_starred: bool = Query(default=False),
+    only_snoozed: bool = Query(default=False),
     limit: int = Query(default=250, ge=1, le=500),
 ) -> dict:
     return {
@@ -58,6 +68,7 @@ def list_emails(
             group_threads=group_threads,
             hide_handled=hide_handled,
             only_starred=only_starred,
+            only_snoozed=only_snoozed,
             limit=limit,
         )
     }
@@ -72,6 +83,14 @@ def get_pending_notifications() -> dict:
 def ack_notifications(payload: NotificationAckRequest) -> dict:
     marked = email_repo.mark_notified(payload.email_ids)
     return {"ok": True, "marked": marked}
+
+
+@router.post("/batch-state")
+def batch_update_email_state(payload: BatchStateUpdate) -> dict:
+    updated = email_repo.batch_update_state(payload.email_ids, is_handled=payload.is_handled)
+    if updated > 0:
+        briefing_refresher.schedule_refresh(reason="batch_sweep", debounce_seconds=3.0)
+    return {"ok": True, "updated": updated}
 
 
 @router.get("/feedback/summary")
@@ -182,6 +201,22 @@ def get_email_inline_image(
     )
 
 
+@router.get("/{email_id}/calendar.ics")
+def export_email_calendar(email_id: int) -> Response:
+    email = email_repo.get_detail(email_id)
+    if not email:
+        raise HTTPException(status_code=404, detail="邮件不存在")
+    try:
+        ics_text, filename = build_email_ics(email)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="该邮件没有可解析的事件时间，无法导出日历")
+    return Response(
+        content=ics_text.encode("utf-8"),
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/{email_id}")
 def get_email_detail(email_id: int) -> dict:
     email = email_repo.get_detail(email_id)
@@ -192,9 +227,15 @@ def get_email_detail(email_id: int) -> dict:
 
 @router.patch("/{email_id}/state")
 def update_email_state(email_id: int, payload: EmailStateUpdate) -> dict:
-    updated = email_repo.update_state(
-        email_id, is_handled=payload.is_handled, is_starred=payload.is_starred
-    )
+    kwargs: dict = {
+        "is_handled": payload.is_handled,
+        "is_starred": payload.is_starred,
+        "clear_snooze": payload.clear_snooze,
+    }
+    # Distinguish "field absent" (keep snooze) from explicit null (clear snooze).
+    if "snoozed_until" in payload.model_fields_set:
+        kwargs["snoozed_until"] = payload.snoozed_until
+    updated = email_repo.update_state(email_id, **kwargs)
     if not updated:
         raise HTTPException(status_code=404, detail="邮件不存在")
     if payload.is_handled is not None:
@@ -220,9 +261,19 @@ def correct_email_category(email_id: int, payload: CategoryCorrectionRequest) ->
         )
         briefing_refresher.schedule_refresh(reason="category_correction", debounce_seconds=3.0)
 
+    suggestion = None
+    detail = email_repo.get_detail(email_id)
+    if detail:
+        suggestion = feedback_repo.suggest_sender_rule(
+            sender_email=detail.get("sender_email") or "",
+            corrected_category=payload.category,
+            existing_rules=RuleRepository().list_all(),
+        )
+
     return {
         "ok": True,
         "category": payload.category,
         "original_category": meta["original_category"],
         "feedback_id": feedback_id,
+        "rule_suggestion": suggestion,
     }

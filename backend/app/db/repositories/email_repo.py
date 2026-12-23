@@ -37,6 +37,27 @@ def _parse_iso_ts(value: str) -> float | None:
         return None
 
 
+# Sentinel distinguishing "snooze not touched" from an explicit null (clear).
+_UNSET_SNOOZE = object()
+
+
+def _normalize_snooze_ts(value: Any) -> str | None:
+    """Normalize a snooze timestamp to UTC ISO so SQL string comparisons against
+    utc_now_iso() stay correct; unparseable values are stored as-is."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
 class EmailRepository:
     def __init__(self, database: Database = db) -> None:
         self.db = database
@@ -62,6 +83,7 @@ class EmailRepository:
             "snippet": row["snippet"],
             "is_handled": bool(row["is_handled"]),
             "is_starred": bool(row["is_starred"]),
+            "snoozed_until": row["snoozed_until"] if "snoozed_until" in row.keys() else None,
             "has_attachments": bool(row["has_attachments"]) if "has_attachments" in row.keys() else False,
             "thread_key": row["thread_key"] if "thread_key" in row.keys() else "",
             "thread_count": int(row["thread_count"]) if "thread_count" in row.keys() and row["thread_count"] else 1,
@@ -248,6 +270,8 @@ class EmailRepository:
         hide_handled: bool = False,
         only_starred: bool = False,
         exclude_noise: bool = False,
+        only_snoozed: bool = False,
+        include_snoozed: bool = False,
         limit: int = 250,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
@@ -275,6 +299,13 @@ class EmailRepository:
             clauses.append("e.is_starred = 1")
         if exclude_noise:
             clauses.append("(ea.category IS NULL OR ea.category != 'noise')")
+        if only_snoozed:
+            clauses.append("(e.snoozed_until IS NOT NULL AND e.snoozed_until > ?)")
+            params.append(utc_now_iso())
+        elif not include_snoozed:
+            # Actively snoozed emails stay hidden; once snoozed_until <= now they resurface.
+            clauses.append("(e.snoozed_until IS NULL OR e.snoozed_until <= ?)")
+            params.append(utc_now_iso())
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         fetch_limit = limit * 2 if group_threads else limit
@@ -427,7 +458,13 @@ class EmailRepository:
         return cur.rowcount
 
     def update_state(
-        self, email_id: int, *, is_handled: bool | None = None, is_starred: bool | None = None
+        self,
+        email_id: int,
+        *,
+        is_handled: bool | None = None,
+        is_starred: bool | None = None,
+        snoozed_until: Any = _UNSET_SNOOZE,
+        clear_snooze: bool = False,
     ) -> dict[str, Any] | None:
         with self.db.connect() as conn:
             existing = conn.execute("SELECT * FROM emails WHERE id = ?", (email_id,)).fetchone()
@@ -435,11 +472,34 @@ class EmailRepository:
                 return None
             next_handled = int(is_handled) if is_handled is not None else existing["is_handled"]
             next_starred = int(is_starred) if is_starred is not None else existing["is_starred"]
+            if clear_snooze:
+                next_snooze: str | None = None
+            elif snoozed_until is not _UNSET_SNOOZE:
+                next_snooze = _normalize_snooze_ts(snoozed_until)
+            else:
+                next_snooze = existing["snoozed_until"] if "snoozed_until" in existing.keys() else None
             conn.execute(
-                "UPDATE emails SET is_handled = ?, is_starred = ? WHERE id = ?",
-                (next_handled, next_starred, email_id),
+                "UPDATE emails SET is_handled = ?, is_starred = ?, snoozed_until = ? WHERE id = ?",
+                (next_handled, next_starred, next_snooze, email_id),
             )
-        return {"ok": True, "is_handled": bool(next_handled), "is_starred": bool(next_starred)}
+        return {
+            "ok": True,
+            "is_handled": bool(next_handled),
+            "is_starred": bool(next_starred),
+            "snoozed_until": next_snooze,
+        }
+
+    def batch_update_state(self, email_ids: list[int], *, is_handled: bool) -> int:
+        """Batch sweep: mark many emails handled/unhandled at once. Returns rows updated."""
+        if not email_ids:
+            return 0
+        placeholders = ",".join("?" for _ in email_ids)
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE emails SET is_handled = ? WHERE id IN ({placeholders})",
+                (int(is_handled), *email_ids),
+            )
+        return cur.rowcount
 
     def list_for_analysis(
         self,
