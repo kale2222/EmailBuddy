@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronRight,
@@ -17,9 +18,11 @@ import {
   Star,
 } from "lucide-react";
 import type { EmailCategory, EmailItem, RuleType } from "../types";
+import { api } from "../api/client";
 import { getTimeStatus } from "../utils/timeStatus";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { SnoozePopover, formatSnoozeTime } from "./EmailCard";
 
 let emailPurifyHookRegistered = false;
 
@@ -63,6 +66,7 @@ export interface EmailReadingPaneProps {
   onCorrectCategory: (email: EmailItem, category: EmailCategory) => void;
   onQuickSenderRule: (senderEmail: string, ruleType: RuleType, note?: string) => void;
   onAskAgent?: (email: EmailItem, initialPrompt?: string) => void;
+  onSnooze?: (email: EmailItem, snoozedUntil: string | null) => void;
 }
 
 const CATEGORY_PILLS: Array<{ key: EmailCategory; label: string; dot: string }> = [
@@ -110,14 +114,18 @@ export function EmailReadingPane({
   onCorrectCategory,
   onQuickSenderRule,
   onAskAgent,
+  onSnooze,
 }: EmailReadingPaneProps) {
   const [viewMode, setViewMode] = useState<"html" | "text">("html");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const snoozeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setHistoryOpen(false);
     setControlsOpen(false);
+    setSnoozeOpen(false);
   }, [email?.id]);
 
   const safeHtml = useMemo(() => sanitizeEmailHtml(email?.body_html), [email?.body_html]);
@@ -181,12 +189,23 @@ export function EmailReadingPane({
               </Badge>
             )}
             {sourceLabel && <Badge variant="outline">{sourceLabel}</Badge>}
-            {email.has_attachments && (
-              <Badge variant="outline">
-                <Paperclip className="h-3 w-3" aria-hidden="true" />
-                含附件
-              </Badge>
-            )}
+            {email.has_attachments &&
+              (onAskAgent ? (
+                <button
+                  type="button"
+                  onClick={() => onAskAgent(email, "帮我读取这封邮件的附件内容并总结要点")}
+                  title="点击让伙伴按需解读附件"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                >
+                  <Paperclip className="h-3 w-3" aria-hidden="true" />
+                  含附件
+                </button>
+              ) : (
+                <Badge variant="outline">
+                  <Paperclip className="h-3 w-3" aria-hidden="true" />
+                  含附件
+                </Badge>
+              ))}
           </div>
 
           {/* 20px Email Subject */}
@@ -257,6 +276,7 @@ export function EmailReadingPane({
               )}
 
               {(email.analysis.event_time ||
+                email.analysis.event_end_at ||
                 email.analysis.event_location ||
                 email.analysis.tags.length > 0) && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -287,6 +307,17 @@ export function EmailReadingPane({
                         timeStatus.badgeText &&
                         ` · ${timeStatus.badgeText}`}
                     </Badge>
+                  )}
+                  {email.analysis.event_end_at && (
+                    <a
+                      href={api.getEmailCalendarUrl(email.id)}
+                      download
+                      title="加入日历 (.ics)"
+                      className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                    >
+                      <CalendarPlus className="h-3 w-3" aria-hidden="true" />
+                      加入日历
+                    </a>
                   )}
                   {email.analysis.event_location && (
                     <Badge variant="outline">
@@ -481,6 +512,28 @@ export function EmailReadingPane({
               问伙伴 / 拟回复
             </Button>
           )}
+          {onSnooze && (
+            <Button
+              ref={snoozeBtnRef}
+              variant="outline"
+              onClick={() => setSnoozeOpen((v) => !v)}
+              aria-expanded={snoozeOpen}
+              aria-haspopup="menu"
+              title={
+                email.snoozed_until
+                  ? `已延后至 ${formatSnoozeTime(email.snoozed_until)} · 点击调整或取消`
+                  : "稍后提醒"
+              }
+              className={
+                email.snoozed_until
+                  ? "border-accent/30 bg-selected text-accent hover:bg-selected/80"
+                  : ""
+              }
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              稍后提醒
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => onToggleStarred(email)}
@@ -505,6 +558,16 @@ export function EmailReadingPane({
           </Button>
         </div>
       </footer>
+
+      {/* Upward snooze preset menu (portal, clamped to viewport) */}
+      {snoozeOpen && onSnooze && (
+        <SnoozePopover
+          email={email}
+          anchorEl={snoozeBtnRef.current}
+          onClose={() => setSnoozeOpen(false)}
+          onSnooze={onSnooze}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  Clock,
   Inbox,
   Mail,
   Plus,
@@ -12,7 +13,7 @@ import type { Account, EmailCategory, SyncJob } from "../types";
 import { formatSyncJobMessage } from "../hooks/useEmailBuddy";
 import { EmailBuddyMark, MailboxIcon } from "./ProviderIcon";
 
-export type ViewFilter = "all" | "starred" | EmailCategory;
+export type ViewFilter = "all" | "starred" | "snoozed" | EmailCategory;
 
 interface SidebarProps {
   accounts: Account[];
@@ -33,6 +34,7 @@ interface SidebarProps {
   onSync: () => void;
   onOpenSettings: (tab?: "accounts" | "ai" | "rules") => void;
   onOpenCommandPalette?: () => void;
+  snoozedCount?: number;
 }
 
 const FOCUS_RING =
@@ -64,16 +66,23 @@ export function Sidebar({
   onSync,
   onOpenSettings,
   onOpenCommandPalette,
+  snoozedCount = 0,
 }: SidebarProps) {
   const navItems: Array<{
     key: ViewFilter;
     label: string;
-    count: number;
+    count?: number;
     icon?: typeof Inbox;
     dotColor?: string;
   }> = [
     { key: "all", label: "全部视图", count: counts.all, icon: Inbox },
     { key: "starred", label: "我的收藏", count: counts.starred, icon: Star },
+    {
+      key: "snoozed",
+      label: "稍后提醒",
+      count: snoozedCount > 0 ? snoozedCount : undefined,
+      icon: Clock,
+    },
     {
       key: "action_required",
       label: "待办与截止",
@@ -214,7 +223,7 @@ export function Sidebar({
                   </span>
                   <span className="truncate">{item.label}</span>
                 </span>
-                <Count value={item.count} active={active} />
+                {item.count !== undefined && <Count value={item.count} active={active} />}
               </button>
             );
           })}
