@@ -5,17 +5,56 @@ from __future__ import annotations
 import email as std_email
 import email.header
 import email.utils
+import logging
 import re
 import socket
 from datetime import date, datetime, timedelta, timezone
 from bs4 import BeautifulSoup
 from imap_tools import AND, MailBox, MailBoxUnencrypted
 
-from app.providers.base import HistoryHeaderItem, InlineImage, MailProvider, RawEmail
+from app.providers.base import (
+    AttachmentData,
+    HistoryHeaderItem,
+    InlineImage,
+    MailProvider,
+    RawEmail,
+    SentEmailItem,
+)
 from app.providers.inline_images import (
     extract_inline_images_from_message,
     has_cid_references,
 )
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10 MB safety cap per attachment
+MAX_ATTACHMENTS_PER_EMAIL = 8
+
+SENT_FOLDER_CANDIDATES = (
+    "Sent Messages",
+    "Sent",
+    "Sent Items",
+    "已发送",
+    "[Gmail]/Sent Mail",
+)
+
+_DOCUMENT_EXTENSIONS = {
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".log",
+    ".rtf",
+    ".odt",
+    ".ods",
+}
 
 IMAP_PRESETS = [
     {
@@ -183,6 +222,59 @@ def make_snippet(text: str, max_len: int = 160) -> str:
     if len(compact) <= max_len:
         return compact
     return compact[: max_len - 1] + "…"
+
+
+def _is_document_filename(filename: str) -> bool:
+    lower = (filename or "").strip().lower()
+    return any(lower.endswith(ext) for ext in _DOCUMENT_EXTENSIONS)
+
+
+def extract_attachments_from_message(
+    msg,
+    *,
+    max_bytes_per_attachment: int = MAX_ATTACHMENT_BYTES,
+    max_attachments: int = MAX_ATTACHMENTS_PER_EMAIL,
+) -> list[AttachmentData]:
+    """Extract non-inline file attachments from an RFC 822 message (read-only, never mutates state).
+
+    Inline `cid:` images are skipped; an explicitly attached image is kept only when its filename
+    looks like a real document.
+    """
+    if msg is None:
+        return []
+
+    attachments: list[AttachmentData] = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+
+        filename = _decode_mime_header(part.get_filename())
+        if not filename:
+            continue
+
+        content_type = (part.get_content_type() or "application/octet-stream").lower()
+        disposition = (part.get_content_disposition() or "").lower()
+        has_cid = bool((part.get("Content-ID") or "").strip())
+
+        if has_cid and content_type.startswith("image/"):
+            if disposition != "attachment" or not _is_document_filename(filename):
+                continue
+
+        payload = part.get_payload(decode=True) or b""
+        if not payload or len(payload) > max_bytes_per_attachment:
+            continue
+
+        attachments.append(
+            AttachmentData(
+                filename=filename[:255],
+                content_type=content_type,
+                data=payload,
+            )
+        )
+        if len(attachments) >= max_attachments:
+            break
+
+    return attachments
 
 
 class IMAPProvider(MailProvider):
@@ -426,3 +518,100 @@ class IMAPProvider(MailProvider):
                 return []
             msg = std_email.message_from_bytes(raw_bytes)
             return extract_inline_images_from_message(msg)
+
+    def fetch_attachments_by_uid(self, uid: str) -> list[AttachmentData]:
+        """Strict read-only single-message fetch (EXAMINE + BODY.PEEK[]) to extract file attachments."""
+        uid_clean = (uid or "").strip()
+        if not uid_clean or not uid_clean.isdigit():
+            return []
+
+        with self._create_mailbox().login(self.email, self.password, initial_folder=None) as mb:
+            mb.folder.set("INBOX", readonly=True)
+            typ, data = mb.client.uid("FETCH", uid_clean, "(BODY.PEEK[])")
+            if typ != "OK" or not data:
+                return []
+            raw_bytes: bytes | None = None
+            for entry in data:
+                if (
+                    isinstance(entry, tuple)
+                    and len(entry) >= 2
+                    and isinstance(entry[1], (bytes, bytearray))
+                ):
+                    raw_bytes = bytes(entry[1])
+                    break
+            if not raw_bytes:
+                return []
+            msg = std_email.message_from_bytes(raw_bytes)
+            return extract_attachments_from_message(msg)
+
+    @staticmethod
+    def _discover_sent_folder(mb) -> str:
+        """Find the mailbox Sent folder via the `\\Sent` special-use flag, else common folder names."""
+        try:
+            folders = mb.folder.list()
+        except Exception:
+            return ""
+
+        for info in folders:
+            name = str(getattr(info, "name", "") or "")
+            flags = getattr(info, "flags", ()) or ()
+            if name and any(str(f).strip().lstrip("\\").lower() == "sent" for f in flags):
+                return name
+
+        names = [str(getattr(info, "name", "") or "") for info in folders]
+        for candidate in SENT_FOLDER_CANDIDATES:
+            if candidate in names:
+                return candidate
+        lower_map = {name.lower(): name for name in names if name}
+        for candidate in SENT_FOLDER_CANDIDATES:
+            if candidate.lower() in lower_map:
+                return lower_map[candidate.lower()]
+        return ""
+
+    def fetch_sent_recent(self, limit: int = 80) -> list[SentEmailItem]:
+        """Strict read-only scan of the Sent folder (EXAMINE + mark_seen=False) for style learning."""
+        cap = max(1, min(int(limit or 80), 100))
+        items: list[SentEmailItem] = []
+
+        try:
+            with self._create_mailbox().login(self.email, self.password, initial_folder=None) as mb:
+                sent_folder = self._discover_sent_folder(mb)
+                if not sent_folder:
+                    return []
+                try:
+                    mb.folder.set(sent_folder, readonly=True)
+                except Exception:
+                    return []
+
+                for msg in mb.fetch(limit=cap, mark_seen=False, reverse=True):
+                    uid_str = str(msg.uid or "")
+                    if not uid_str:
+                        continue
+
+                    to_emails = [str(addr).strip() for addr in (msg.to or ()) if str(addr).strip()]
+                    body_text = (msg.text or "").strip()
+                    if not body_text:
+                        body_text = html_to_clean_text(msg.html or "")
+
+                    sent_at = msg.date
+                    if sent_at is None or sent_at.year <= 1901:
+                        sent_at = datetime.now(timezone.utc)
+                    elif sent_at.tzinfo is None:
+                        sent_at = sent_at.replace(tzinfo=timezone.utc)
+
+                    items.append(
+                        SentEmailItem(
+                            uid=uid_str,
+                            to_emails=to_emails,
+                            subject=(msg.subject or "").strip(),
+                            body_text=body_text,
+                            sent_at=sent_at,
+                        )
+                    )
+        except Exception as exc:
+            logger.warning("Read-only Sent folder scan failed for %s: %s", self.email, exc)
+            return []
+
+        items.sort(key=lambda x: x.sent_at, reverse=True)
+        return items[:cap]
+

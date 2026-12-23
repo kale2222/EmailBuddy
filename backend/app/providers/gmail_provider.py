@@ -16,8 +16,20 @@ from urllib.parse import urlencode
 
 import httpx
 
-from app.providers.base import HistoryHeaderItem, InlineImage, MailProvider, RawEmail
-from app.providers.imap_provider import html_to_clean_text, make_snippet
+from app.providers.base import (
+    AttachmentData,
+    HistoryHeaderItem,
+    InlineImage,
+    MailProvider,
+    RawEmail,
+    SentEmailItem,
+)
+from app.providers.imap_provider import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENTS_PER_EMAIL,
+    html_to_clean_text,
+    make_snippet,
+)
 from app.providers.inline_images import (
     MAX_INLINE_IMAGE_BYTES,
     has_cid_references,
@@ -153,6 +165,86 @@ def _extract_mime_parts(payload: dict[str, Any]) -> tuple[str, str, bool]:
     if not body_text and body_html:
         body_text = html_to_clean_text(body_html)
     return body_text, body_html, has_attachments
+
+
+def _extract_gmail_attachment_parts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect non-inline file attachment parts (filename + attachmentId/data) from a Gmail payload."""
+    found: list[dict[str, Any]] = []
+
+    def _walk(part: dict[str, Any]) -> None:
+        filename = (part.get("filename") or "").strip()
+        body = part.get("body") or {}
+        mime = (part.get("mimeType") or "").lower()
+
+        if filename and (body.get("attachmentId") or body.get("data")):
+            hdrs = {
+                (h.get("name") or "").lower(): (h.get("value") or "").strip()
+                for h in (part.get("headers") or [])
+            }
+            is_inline_image = (
+                mime.startswith("image/")
+                and bool(hdrs.get("content-id"))
+                and "inline" in hdrs.get("content-disposition", "").lower()
+            )
+            if not is_inline_image:
+                found.append(
+                    {
+                        "filename": filename,
+                        "mime_type": mime or "application/octet-stream",
+                        "data": body.get("data") or "",
+                        "attachment_id": body.get("attachmentId") or "",
+                    }
+                )
+
+        for child in part.get("parts") or []:
+            if isinstance(child, dict):
+                _walk(child)
+
+    _walk(payload)
+    return found
+
+
+def _parse_gmail_sent_message(msg: dict[str, Any]) -> SentEmailItem | None:
+    """Convert a Gmail `format=full` sent message JSON into a read-only SentEmailItem."""
+    mid = str(msg.get("id") or "")
+    if not mid:
+        return None
+
+    payload = msg.get("payload") or {}
+    headers: dict[str, str] = {}
+    for h in payload.get("headers") or []:
+        k = (h.get("name") or "").lower()
+        if k and k not in headers:
+            headers[k] = (h.get("value") or "").strip()
+
+    to_emails = [
+        addr.strip()
+        for _name, addr in email.utils.getaddresses([headers.get("to", "")])
+        if addr.strip()
+    ]
+    body_text, _body_html, _has_attachments = _extract_mime_parts(payload)
+
+    internal_ms = msg.get("internalDate")
+    if internal_ms and str(internal_ms).isdigit():
+        sent_at = datetime.fromtimestamp(int(internal_ms) / 1000.0, tz=timezone.utc)
+    else:
+        sent_at = datetime.now(timezone.utc)
+        raw_date = headers.get("date", "")
+        if raw_date:
+            try:
+                dt = email.utils.parsedate_to_datetime(raw_date)
+                if dt is not None:
+                    sent_at = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+            except Exception:
+                pass
+
+    return SentEmailItem(
+        uid=mid,
+        to_emails=to_emails,
+        subject=(headers.get("subject") or "").strip(),
+        body_text=body_text,
+        sent_at=sent_at,
+    )
 
 
 def parse_gmail_message(msg: dict[str, Any]) -> RawEmail:
@@ -368,6 +460,96 @@ class GmailOAuthProvider(MailProvider):
                 return []
             payload = (resp.json() or {}).get("payload") or {}
             return self._resolve_inline_images_from_payload(client, headers, mid, payload)
+
+    def fetch_attachments_by_uid(self, uid: str) -> list[AttachmentData]:
+        """Strict read-only Gmail REST fetch of non-inline file attachments for a single message ID."""
+        mid = (uid or "").strip()
+        if not mid:
+            return []
+
+        attachments: list[AttachmentData] = []
+        with httpx.Client(timeout=self.timeout) as client:
+            headers = self._headers(client)
+            resp = client.get(
+                f"{GMAIL_API_BASE}/messages/{mid}",
+                headers=headers,
+                params={"format": "full"},
+            )
+            if resp.status_code != 200:
+                return []
+            payload = (resp.json() or {}).get("payload") or {}
+
+            for item in _extract_gmail_attachment_parts(payload):
+                raw_bytes = b""
+                if item["attachment_id"]:
+                    att_resp = client.get(
+                        f"{GMAIL_API_BASE}/messages/{mid}/attachments/{item['attachment_id']}",
+                        headers=headers,
+                    )
+                    if att_resp.status_code == 200:
+                        raw_bytes = _decode_b64url_bytes((att_resp.json() or {}).get("data") or "")
+                elif item["data"]:
+                    raw_bytes = _decode_b64url_bytes(item["data"])
+
+                if not raw_bytes or len(raw_bytes) > MAX_ATTACHMENT_BYTES:
+                    continue
+
+                attachments.append(
+                    AttachmentData(
+                        filename=item["filename"][:255],
+                        content_type=item["mime_type"],
+                        data=raw_bytes,
+                    )
+                )
+                if len(attachments) >= MAX_ATTACHMENTS_PER_EMAIL:
+                    break
+
+        return attachments
+
+    def fetch_sent_recent(self, limit: int = 80) -> list[SentEmailItem]:
+        """Strict read-only Gmail REST scan of `in:sent` messages for Ghostwriter style learning."""
+        cap = max(1, min(int(limit or 80), 80))
+        items: list[SentEmailItem] = []
+
+        with httpx.Client(timeout=self.timeout) as client:
+            headers = self._headers(client)
+            list_resp = client.get(
+                f"{GMAIL_API_BASE}/messages",
+                headers=headers,
+                params={"q": "in:sent", "maxResults": cap},
+            )
+            if list_resp.status_code != 200:
+                return []
+            mids = [
+                str(stub.get("id") or "")
+                for stub in ((list_resp.json() or {}).get("messages") or [])
+                if stub.get("id")
+            ][:cap]
+            if not mids:
+                return []
+
+            def _fetch_one(mid: str) -> SentEmailItem | None:
+                r = client.get(
+                    f"{GMAIL_API_BASE}/messages/{mid}",
+                    headers=headers,
+                    params={"format": "full"},
+                )
+                if r.status_code != 200:
+                    return None
+                return _parse_gmail_sent_message(r.json() or {})
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                futures = [pool.submit(_fetch_one, mid) for mid in mids]
+                for fut in as_completed(futures):
+                    try:
+                        item = fut.result()
+                    except Exception:
+                        continue
+                    if item is not None:
+                        items.append(item)
+
+        items.sort(key=lambda x: x.sent_at, reverse=True)
+        return items[:cap]
 
     def fetch_history_headers(self, limit: int = 200) -> list[HistoryHeaderItem]:
         """Fast read-only Gmail metadata scan across INBOX history (headers + snippet only)."""
