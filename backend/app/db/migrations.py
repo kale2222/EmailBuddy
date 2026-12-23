@@ -470,6 +470,78 @@ def _m014_add_email_inline_images(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m015_add_v22_snooze_sent_prep_hitl_attachments(conn: sqlite3.Connection) -> None:
+    """Add v2.2 + v3.0a schema: snooze, HITL action proposals, sent style corpus, attachment cache, prep cards."""
+    if not _column_exists(conn, "emails", "snoozed_until"):
+        conn.execute("ALTER TABLE emails ADD COLUMN snoozed_until TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_emails_snoozed_until ON emails(snoozed_until)")
+
+    if not _column_exists(conn, "agent_messages", "action_proposal_json"):
+        conn.execute("ALTER TABLE agent_messages ADD COLUMN action_proposal_json TEXT")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS sent_emails (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id  INTEGER NOT NULL,
+            message_uid TEXT NOT NULL,
+            to_emails   TEXT NOT NULL DEFAULT '',
+            to_domains  TEXT NOT NULL DEFAULT '',
+            subject     TEXT NOT NULL DEFAULT '',
+            body_clean  TEXT NOT NULL DEFAULT '',
+            language    TEXT NOT NULL DEFAULT 'zh',
+            sent_at     TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+            UNIQUE(account_id, message_uid)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_sent_emails_sent_at ON sent_emails(sent_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_sent_emails_to ON sent_emails(to_emails);
+
+        CREATE TABLE IF NOT EXISTS email_attachments_cache (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            email_id       INTEGER NOT NULL,
+            filename       TEXT NOT NULL,
+            content_type   TEXT NOT NULL DEFAULT '',
+            size_bytes     INTEGER NOT NULL DEFAULT 0,
+            extracted_text TEXT NOT NULL DEFAULT '',
+            extract_status TEXT NOT NULL DEFAULT 'ok',
+            created_at     TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE,
+            UNIQUE(email_id, filename)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_attachments_cache_email
+            ON email_attachments_cache(email_id);
+
+        CREATE TABLE IF NOT EXISTS prep_cards (
+            email_id         INTEGER PRIMARY KEY,
+            source_hash      TEXT NOT NULL DEFAULT '',
+            event_title      TEXT NOT NULL DEFAULT '',
+            event_time       TEXT,
+            event_end_at     TEXT,
+            location         TEXT,
+            meeting_url      TEXT,
+            meeting_platform TEXT,
+            meeting_code     TEXT,
+            checklist_json   TEXT NOT NULL DEFAULT '[]',
+            context_summary  TEXT NOT NULL DEFAULT '',
+            related_count    INTEGER NOT NULL DEFAULT 0,
+            dismissed_at     TEXT,
+            generated_at     TEXT NOT NULL,
+            FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE
+        );
+        """
+    )
+
+    now = _utc_now_iso()
+    conn.execute(
+        "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+        ("user_style_dna_json", "", now),
+    )
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "initial_schema", _m001_initial_schema),
     (2, "add_event_end_at", _m002_add_event_end_at),
@@ -485,6 +557,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (12, "add_focus_radars_and_personal_materials", _m012_add_focus_radars_and_personal_materials),
     (13, "add_email_vectors", _m013_add_email_vectors),
     (14, "add_email_inline_images", _m014_add_email_inline_images),
+    (15, "add_v22_snooze_sent_prep_hitl_attachments", _m015_add_v22_snooze_sent_prep_hitl_attachments),
 ]
 
 

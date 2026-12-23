@@ -22,6 +22,26 @@ class InlineImage:
 
 
 @dataclass
+class AttachmentData:
+    """Binary payload for a non-inline email file attachment fetched strictly on demand."""
+
+    filename: str
+    content_type: str
+    data: bytes
+
+
+@dataclass
+class SentEmailItem:
+    """Read-only snapshot of a user-authored sent email used for Ghostwriter style learning."""
+
+    uid: str
+    to_emails: list[str]
+    subject: str
+    body_text: str
+    sent_at: datetime
+
+
+@dataclass
 class RawEmail:
     uid: str
     message_id: str
@@ -69,4 +89,14 @@ class MailProvider(ABC):
     def fetch_inline_images_by_uid(self, uid: str) -> list[InlineImage]:
         """Read-only on-demand fetch of MIME `cid:` inline images for a single message UID."""
         del uid
+        return []
+
+    def fetch_attachments_by_uid(self, uid: str) -> list[AttachmentData]:
+        """Read-only on-demand fetch of non-inline file attachments for a single message UID."""
+        del uid
+        return []
+
+    def fetch_sent_recent(self, limit: int = 80) -> list[SentEmailItem]:
+        """Read-only fetch of recent emails from the mailbox Sent folder for style learning."""
+        del limit
         return []

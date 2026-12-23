@@ -16,6 +16,7 @@ dependencies = [
     "jieba>=0.42.1",
     "sqlite-vec>=0.1.9",
     "fastembed>=0.10.0",
+    "pypdf>=5.0.0",
 ]
 
 [dependency-groups]
