@@ -130,6 +130,13 @@ class AgentRepository:
                 draft = json.loads(row["draft_json"])
             except json.JSONDecodeError:
                 draft = None
+        action_proposal = None
+        if "action_proposal_json" in row.keys() and row["action_proposal_json"]:
+            try:
+                parsed = json.loads(row["action_proposal_json"])
+                action_proposal = parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                action_proposal = None
         return {
             "id": row["id"],
             "session_id": row["session_id"],
@@ -137,6 +144,7 @@ class AgentRepository:
             "content": row["content"],
             "citations": citations,
             "draft": draft,
+            "action_proposal": action_proposal,
             "latency_ms": row["latency_ms"],
             "created_at": row["created_at"],
         }
@@ -162,6 +170,7 @@ class AgentRepository:
         content: str,
         citations: list[dict[str, Any]] | None = None,
         draft: dict[str, Any] | None = None,
+        action_proposal: dict[str, Any] | None = None,
         tool_calls: list[dict[str, Any]] | None = None,
         token_usage: dict[str, Any] | None = None,
         latency_ms: int = 0,
@@ -171,9 +180,9 @@ class AgentRepository:
             cur = conn.execute(
                 """
                 INSERT INTO agent_messages (
-                    session_id, role, content, citations_json, draft_json,
+                    session_id, role, content, citations_json, draft_json, action_proposal_json,
                     tool_calls_json, token_usage_json, latency_ms, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -181,6 +190,7 @@ class AgentRepository:
                     content,
                     json.dumps(citations or [], ensure_ascii=False),
                     json.dumps(draft, ensure_ascii=False) if draft else None,
+                    json.dumps(action_proposal, ensure_ascii=False) if action_proposal else None,
                     json.dumps(tool_calls or [], ensure_ascii=False),
                     json.dumps(token_usage or {}, ensure_ascii=False),
                     int(latency_ms),
@@ -193,6 +203,34 @@ class AgentRepository:
             )
             row = conn.execute("SELECT * FROM agent_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
         return self._serialize_message(row)
+
+    def get_message(self, message_id: int) -> dict[str, Any] | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT * FROM agent_messages WHERE id = ?", (message_id,)).fetchone()
+        return self._serialize_message(row) if row else None
+
+    def update_message_action_status(self, message_id: int, status: str) -> dict[str, Any] | None:
+        """Persist a new HITL status (`applied` / `dismissed`) inside `action_proposal_json`."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT action_proposal_json FROM agent_messages WHERE id = ?",
+                (message_id,),
+            ).fetchone()
+            if not row or not row["action_proposal_json"]:
+                return None
+            try:
+                proposal = json.loads(row["action_proposal_json"])
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(proposal, dict):
+                return None
+            proposal["status"] = status
+            conn.execute(
+                "UPDATE agent_messages SET action_proposal_json = ? WHERE id = ?",
+                (json.dumps(proposal, ensure_ascii=False), message_id),
+            )
+            updated = conn.execute("SELECT * FROM agent_messages WHERE id = ?", (message_id,)).fetchone()
+        return self._serialize_message(updated) if updated else None
 
     # ---------- Progressive-Disclosure Read-Only Tools ----------
 

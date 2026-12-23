@@ -40,6 +40,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from app.agent.action_proposals import validate_action_proposal
 from app.agent.analyzer import WEEKDAYS_ZH
 from app.agent.context import (
     UserProfile,
@@ -68,6 +69,9 @@ TOOL_STATUS_ZH: dict[str, str] = {
     "list_schedule": "正在查阅近期活动与待办日程…",
     "get_personal_materials": "正在查阅个人文字素材库…",
     "compose_reply_draft": "正在整理回复草稿…",
+    "propose_local_action": "正在准备待你确认的本地操作…",
+    "read_email_attachments": "正在读取这封邮件的附件内容…",
+    "get_style_examples": "正在参考你平时的写作风格…",
 }
 
 
@@ -87,6 +91,7 @@ class AgentDeps:
     email_repo: EmailRepository
     allowed_emails: dict[int, dict[str, Any]] = field(default_factory=dict)
     draft: dict[str, Any] | None = None
+    action_proposal: dict[str, Any] | None = None
     tool_traces: list[dict[str, Any]] = field(default_factory=list)
 
     def register_email(self, item: dict[str, Any]) -> None:
@@ -308,6 +313,180 @@ def _build_pydantic_agent(model: Model, static_instructions: str) -> Agent[Agent
         )
         return "已生成结构化邮件草稿卡片展示给用户。请用 1~2 句简明说明草稿要点或注意事项，不要在正文中重复粘贴草稿全文。"
 
+    @agent.tool
+    def propose_local_action(
+        ctx: RunContext[AgentDeps],
+        action_type: str,
+        title: str,
+        description: str,
+        match_value: str = "",
+        note: str = "",
+        radar_name: str = "",
+        keywords: list[str] | None = None,
+        duration_days: int = 30,
+        card_type: str = "priority_signals",
+        triage_directive: str = "",
+    ) -> str:
+        """向用户发起一个需要点击确认的本地操作卡片（绝不直接改动任何数据）：屏蔽/重点关注某个发件人或域名、创建专项雷达、添加个人偏好卡片。本工具只负责生成待确认卡片，真正的本地写入会在用户点击确认后由系统执行。"""
+        if action_type in ("add_vip_rule", "add_block_rule"):
+            payload: dict[str, Any] = {"match_value": match_value, "note": note, "apply_existing": True}
+        elif action_type == "create_focus_radar":
+            payload = {
+                "name": radar_name,
+                "description": description,
+                "keywords": list(keywords or []),
+                "duration_days": duration_days,
+            }
+        elif action_type == "add_profile_card":
+            payload = {
+                "card_type": card_type,
+                "title": title,
+                "description": description,
+                "triage_directive": triage_directive,
+            }
+        else:
+            return f"不支持的本地操作类型：{action_type}。可选值：add_vip_rule / add_block_rule / create_focus_radar / add_profile_card。"
+
+        try:
+            proposal = validate_action_proposal(
+                action_type=action_type,
+                payload=payload,
+                title=title,
+                description=description,
+            )
+        except ValueError as exc:
+            ctx.deps.tool_traces.append(
+                {"tool": "propose_local_action", "action_type": action_type, "ok": False, "error": str(exc)}
+            )
+            return f"无法生成待确认操作卡片：{exc}。请补充缺失信息后重试，或直接告知用户需要哪些信息。"
+
+        ctx.deps.action_proposal = proposal.model_dump()
+        ctx.deps.tool_traces.append(
+            {"tool": "propose_local_action", "action_type": action_type, "ok": True, "title": proposal.title}
+        )
+        return (
+            "已向用户展示一张本地操作确认卡片（尚未执行任何改动）。"
+            "请用 1~2 句自然语言说明你建议做什么，并明确告知用户需要点击卡片上的「确认」按钮后才会生效；"
+            "不要声称已经生效，也不要重复卡片上的字段细节。"
+        )
+
+    @agent.tool
+    def read_email_attachments(ctx: RunContext[AgentDeps], email_id: int) -> str:
+        """读取指定 email_id 邮件的附件清单与已提取的文本内容（只读）。仅在用户明确询问某封邮件的附件时调用。"""
+        try:
+            from app.services.attachment_service import extract_attachments_for_email
+        except ImportError:
+            ctx.deps.tool_traces.append(
+                {"tool": "read_email_attachments", "email_id": email_id, "ok": False, "error": "unavailable"}
+            )
+            return "当前版本暂不支持读取附件内容，请直接告知用户这一点。"
+
+        try:
+            attachments = extract_attachments_for_email(email_id, database=ctx.deps.database)
+        except Exception as exc:  # noqa: BLE001 - attachment extraction must never break a chat turn
+            logger.warning("read_email_attachments failed for email_id=%s: %s", email_id, exc)
+            ctx.deps.tool_traces.append(
+                {"tool": "read_email_attachments", "email_id": email_id, "ok": False, "error": str(exc)}
+            )
+            return f"读取 email_id={email_id} 的附件时出错：{exc}"
+
+        detail = None
+        try:
+            detail = ctx.deps.email_repo.get_detail(email_id)
+        except Exception:  # noqa: BLE001 - citation registration is best-effort
+            detail = None
+        if detail:
+            ctx.deps.register_email(detail)
+
+        ctx.deps.tool_traces.append(
+            {
+                "tool": "read_email_attachments",
+                "email_id": email_id,
+                "ok": True,
+                "count": len(attachments or []),
+            }
+        )
+        if not attachments:
+            return f"email_id={email_id} 的邮件没有可读取的附件。"
+
+        lines = [f"=== 邮件 [#{email_id}] 的附件（共 {len(attachments)} 个） ==="]
+        budget = 4000
+        for idx, att in enumerate(attachments, start=1):
+            item = att if isinstance(att, dict) else getattr(att, "__dict__", {}) or {}
+            filename = str(item.get("filename") or f"附件{idx}")
+            size_bytes = int(item.get("size_bytes") or 0)
+            content_type = str(item.get("content_type") or "")
+            extracted = str(item.get("extracted_text") or "").strip()
+            lines.append(f"\n[{idx}] 文件名：{filename}")
+            lines.append(f"大小：{size_bytes} 字节" + (f" | 类型：{content_type}" if content_type else ""))
+            if not extracted:
+                lines.append("提取文本：（无可提取文本，可能是扫描件或纯二进制文件）")
+                continue
+            if budget <= 0:
+                lines.append("提取文本：（已达本次读取上限，已省略）")
+                continue
+            chunk = extracted[:budget]
+            budget -= len(chunk)
+            suffix = "…（内容较长，已截断）" if len(chunk) < len(extracted) else ""
+            lines.append(f"提取文本：\n{chunk}{suffix}")
+        return wrap_untrusted_email_content("\n".join(lines), email_id=email_id, source="attachment")
+
+    @agent.tool
+    def get_style_examples(ctx: RunContext[AgentDeps], to_email: str = "", language: str = "zh", topic: str = "") -> str:
+        """查阅用户本人真实的已发送邮件风格（写作 DNA）与若干封真实已发送样例，用于让回复草稿读起来像用户自己写的。"""
+        try:
+            from app.db.repositories.style_repo import StyleRepository
+        except ImportError:
+            ctx.deps.tool_traces.append({"tool": "get_style_examples", "ok": False, "error": "unavailable"})
+            return "当前版本暂无可用的写作风格参考，请按通用得体的语气拟稿，并如实告知用户这一点。"
+
+        try:
+            repo = StyleRepository(ctx.deps.database)
+            style_dna = repo.get_style_dna()
+            examples = repo.find_style_examples(
+                to_email=to_email,
+                language=language,
+                topic=topic,
+                limit=3,
+            )
+        except Exception as exc:  # noqa: BLE001 - style lookup must never break a chat turn
+            logger.warning("get_style_examples failed: %s", exc)
+            ctx.deps.tool_traces.append({"tool": "get_style_examples", "ok": False, "error": str(exc)})
+            return f"读取写作风格参考时出错：{exc}"
+
+        ctx.deps.tool_traces.append(
+            {
+                "tool": "get_style_examples",
+                "ok": True,
+                "to_email": to_email,
+                "language": language,
+                "topic": topic,
+                "examples": len(examples or []),
+            }
+        )
+
+        lines: list[str] = []
+        if style_dna:
+            if isinstance(style_dna, str):
+                lines.append(f"【用户写作风格 DNA】\n{style_dna.strip()}")
+            else:
+                dna_text = "\n".join(
+                    f"- {k}: {v}" for k, v in style_dna.items() if v not in (None, "", [], {})
+                )
+                if dna_text:
+                    lines.append(f"【用户写作风格 DNA】\n{dna_text}")
+        if not examples:
+            lines.append("（暂无足够的历史已发送样例，请按通用得体语气拟稿。）")
+        else:
+            lines.append(f"【用户真实已发送样例（共 {len(examples)} 封，仅供模仿语气与结构）】")
+            for idx, ex in enumerate(examples, start=1):
+                item = ex if isinstance(ex, dict) else getattr(ex, "__dict__", {}) or {}
+                subject = str(item.get("subject") or "")
+                recipient = str(item.get("to_emails") or item.get("to_email") or "")
+                body = str(item.get("body_clean") or item.get("body_text") or "").strip()[:900]
+                lines.append(f"\n[样例 {idx}] 收件人：{recipient} | 主题：{subject}\n{body}")
+        return wrap_untrusted_email_content("\n".join(lines), source="sent_style_examples")
+
     return agent
 
 
@@ -526,6 +705,8 @@ async def stream_agent_chat(
 
     if deps.draft:
         yield {"event": "draft", "data": deps.draft}
+    if deps.action_proposal:
+        yield {"event": "action_proposal", "data": deps.action_proposal}
     if citations:
         yield {"event": "citations", "data": {"items": citations}}
 
@@ -537,6 +718,7 @@ async def stream_agent_chat(
         content=clean_text,
         citations=citations,
         draft=deps.draft,
+        action_proposal=deps.action_proposal,
         tool_calls=deps.tool_traces,
         token_usage=usage_dict,
         latency_ms=elapsed_ms,
@@ -550,6 +732,7 @@ async def stream_agent_chat(
             "content": clean_text,
             "citations": citations,
             "draft": deps.draft,
+            "action_proposal": deps.action_proposal,
             "latency_ms": elapsed_ms,
         },
     }
