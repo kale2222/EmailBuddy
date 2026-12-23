@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -20,6 +21,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { EmailCard } from "./components/EmailCard";
 import { EmailReadingPane } from "./components/EmailReadingPane";
 import { FocusRadarBar } from "./components/FocusRadarBar";
+import { PrepCardsStrip } from "./components/PrepCardsStrip";
 import { EmailBuddyMark } from "./components/ProviderIcon";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar, type ViewFilter } from "./components/Sidebar";
@@ -27,14 +29,18 @@ import { Button } from "./components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./components/ui/sheet";
 import {
   useAccounts,
+  useBatchUpdateEmailState,
   useCorrectCategory,
   useCreateRule,
+  useDismissPrepCard,
   useEmailDetail,
   useEmails,
+  usePrepCards,
   useRadars,
   useRadarTimeline,
   useRealtimeEvents,
   useSettings,
+  useSnoozedEmails,
   useSyncJobController,
   useUpdateEmailState,
 } from "./hooks/useEmailBuddy";
@@ -42,6 +48,7 @@ import type {
   EmailCategory,
   EmailItem,
   ProfileBootstrapReadiness,
+  RuleSuggestion,
   RuleType,
   TimeWindow,
 } from "./types";
@@ -102,6 +109,8 @@ export default function App() {
   const [profileReadiness, setProfileReadiness] = useState<ProfileBootstrapReadiness | null>(null);
   const [profileToastDismissed, setProfileToastDismissed] = useState(false);
   const [dismissedErrorText, setDismissedErrorText] = useState<string | null>(null);
+  const [ruleSuggestion, setRuleSuggestion] = useState<RuleSuggestion | null>(null);
+  const [lastSweptIds, setLastSweptIds] = useState<number[] | null>(null);
 
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
   const { data: settings = null } = useSettings();
@@ -110,9 +119,13 @@ export default function App() {
     isLoading: emailsLoading,
     error: emailsError,
   } = useEmails(selectedAccountId, timeWindow, searchQuery, hideHandled);
+  const { data: snoozedEmails = [] } = useSnoozedEmails(selectedAccountId, accounts.length > 0);
+  const { data: prepCards = [] } = usePrepCards(accounts.length > 0 && !searchQuery.trim());
   const { data: readingDetail, isLoading: readingLoading } = useEmailDetail(selectedEmailId);
 
   const updateState = useUpdateEmailState();
+  const batchUpdateState = useBatchUpdateEmailState();
+  const dismissPrepCard = useDismissPrepCard();
   const correctCategory = useCorrectCategory();
   const createRule = useCreateRule();
   const { activeJob, isRunning, banner, setBanner, startSync, startReanalyze } =
@@ -131,7 +144,10 @@ export default function App() {
   // Auto-dismiss transient status toast after 5s
   useEffect(() => {
     if (!banner) return;
-    const timer = setTimeout(() => setBanner(null), 5000);
+    const timer = setTimeout(() => {
+      setBanner(null);
+      setLastSweptIds(null);
+    }, 5000);
     return () => clearTimeout(timer);
   }, [banner, setBanner]);
 
@@ -196,8 +212,12 @@ export default function App() {
   const activeEmail = useMemo(() => {
     if (selectedEmailId === null) return null;
     if (readingDetail && readingDetail.id === selectedEmailId) return readingDetail;
-    return emails.find((e) => e.id === selectedEmailId) ?? null;
-  }, [selectedEmailId, readingDetail, emails]);
+    return (
+      emails.find((e) => e.id === selectedEmailId) ??
+      snoozedEmails.find((e) => e.id === selectedEmailId) ??
+      null
+    );
+  }, [selectedEmailId, readingDetail, emails, snoozedEmails]);
 
   const counts = useMemo(
     () => ({
@@ -215,12 +235,13 @@ export default function App() {
   const foldLectures = settings?.fold_lectures ?? true;
 
   const visibleFiltered = useMemo(() => {
+    if (activeView === "snoozed") return snoozedEmails;
     if (activeView === "starred") return sortEmailsByTimeliness(emails.filter((e) => e.is_starred));
     if (activeView !== "all") {
       return sortEmailsByTimeliness(emails.filter((e) => e.analysis?.category === activeView));
     }
     return emails;
-  }, [emails, activeView]);
+  }, [emails, snoozedEmails, activeView]);
 
   const navigableEmails = useMemo<EmailItem[]>(() => {
     if (activeView === "all" && selectedRadarId !== null) {
@@ -316,6 +337,74 @@ export default function App() {
     updateState.mutate({ id: item.id, is_starred: !item.is_starred });
   }
 
+  function handleSnooze(item: EmailItem, snoozedUntil: string | null) {
+    setLastSweptIds(null);
+    updateState.mutate(
+      {
+        id: item.id,
+        snoozed_until: snoozedUntil,
+        clear_snooze: snoozedUntil === null,
+      },
+      {
+        onSuccess: () => {
+          setBanner(
+            snoozedUntil === null
+              ? "已取消延后，邮件已放回正常列表"
+              : "已设置稍后提醒，到点将自动浮回列表（仅本地标记）"
+          );
+        },
+      }
+    );
+  }
+
+  function handleSweep(list: EmailItem[], label: string) {
+    const targetIds = list.filter((e) => !e.is_handled).map((e) => e.id);
+    if (targetIds.length === 0) return;
+    batchUpdateState.mutate(
+      { emailIds: targetIds, isHandled: true },
+      {
+        onSuccess: (res) => {
+          setLastSweptIds(targetIds);
+          setBanner(`已将「${label}」中 ${res.updated} 封邮件全部标为已处理`);
+        },
+      }
+    );
+  }
+
+  function handleUndoSweep() {
+    if (!lastSweptIds || lastSweptIds.length === 0) return;
+    const ids = lastSweptIds;
+    setLastSweptIds(null);
+    batchUpdateState.mutate(
+      { emailIds: ids, isHandled: false },
+      {
+        onSuccess: () => {
+          setBanner(`已撤销，恢复 ${ids.length} 封邮件为未处理`);
+        },
+      }
+    );
+  }
+
+  const handleAskAgentByEmailId = useCallback(
+    async (emailId: number, initialPrompt?: string) => {
+      const localMatch =
+        emails.find((e) => e.id === emailId) ??
+        snoozedEmails.find((e) => e.id === emailId) ??
+        null;
+      if (localMatch) {
+        openAgent(localMatch, initialPrompt);
+        return;
+      }
+      try {
+        const res = await api.getEmail(emailId);
+        openAgent(res.email, initialPrompt);
+      } catch {
+        openAgent(null, initialPrompt);
+      }
+    },
+    [emails, snoozedEmails, openAgent]
+  );
+
   async function handleRequestNotification() {
     if (typeof Notification === "undefined") return;
     if (notifPermission === "granted") {
@@ -350,13 +439,19 @@ export default function App() {
   }
 
   function handleCorrectCategory(item: EmailItem, category: EmailCategory) {
+    setLastSweptIds(null);
     correctCategory.mutate(
       { id: item.id, category },
       {
         onSuccess: (res) => {
-          setBanner(
-            `已移至「${CATEGORY_ZH[category]}」${res.feedback_id ? "，已记住你的偏好" : ""}`
-          );
+          if (res.rule_suggestion) {
+            setRuleSuggestion(res.rule_suggestion);
+            setBanner(null);
+          } else {
+            setBanner(
+              `已移至「${CATEGORY_ZH[category]}」${res.feedback_id ? "，已记住你的偏好" : ""}`
+            );
+          }
         },
       }
     );
@@ -476,9 +571,11 @@ export default function App() {
       ? "全部视图"
       : activeView === "starred"
         ? "我的收藏"
-        : activeView === "noise"
-          ? "已过滤噪音"
-          : SECTION_META.find((s) => s.key === activeView)?.title || "邮件列表";
+        : activeView === "snoozed"
+          ? "稍后提醒"
+          : activeView === "noise"
+            ? "已过滤噪音"
+            : SECTION_META.find((s) => s.key === activeView)?.title || "邮件列表";
 
   // Zero-box hairline email list directly on pure white canvas
   function renderEmailListGroup(list: EmailItem[]) {
@@ -493,6 +590,7 @@ export default function App() {
             onToggleHandled={handleToggleHandled}
             onToggleStarred={handleToggleStarred}
             onCorrectCategory={handleCorrectCategory}
+            onSnooze={handleSnooze}
           />
         ))}
       </div>
@@ -524,12 +622,12 @@ export default function App() {
           <div>
             {foldLectures ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => setLecturesExpanded((v) => !v)}
-                  className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-1 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
-                >
-                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                <div className="flex h-8 w-full items-center justify-between gap-2 border-b border-hairline-soft px-1 text-xs text-ink-muted">
+                  <button
+                    type="button"
+                    onClick={() => setLecturesExpanded((v) => !v)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate text-left transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                  >
                     {lecturesExpanded ? (
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-event" aria-hidden="true" />
                     ) : (
@@ -546,17 +644,46 @@ export default function App() {
                         · 含 {csLectureCount} 场计算机 / AI，已排最前
                       </span>
                     )}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-ink-faint">
-                    {lecturesExpanded ? "收起" : "展开查看"}
-                  </span>
-                </button>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {activeLectures.some((e) => !e.is_handled) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSweep(activeLectures, "学术讲座")}
+                        disabled={batchUpdateState.isPending}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-45"
+                        title="一键将本区所有讲座标为已处理"
+                      >
+                        <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                        全部已处理
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLecturesExpanded((v) => !v)}
+                      className="cursor-pointer text-[11px] text-ink-faint hover:text-ink"
+                    >
+                      {lecturesExpanded ? "收起" : "展开查看"}
+                    </button>
+                  </div>
+                </div>
                 {lecturesExpanded && renderEmailListGroup(activeLectures)}
               </>
             ) : (
               <div className="mt-3">
-                <div className="mb-1.5 text-[11px] text-ink-faint">
-                  学术讲座（{activeLectures.length} 场 · 计算机 / AI 相关优先）
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-ink-faint">
+                  <span>学术讲座（{activeLectures.length} 场 · 计算机 / AI 相关优先）</span>
+                  {activeLectures.some((e) => !e.is_handled) && (
+                    <button
+                      type="button"
+                      onClick={() => handleSweep(activeLectures, "学术讲座")}
+                      disabled={batchUpdateState.isPending}
+                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-45"
+                    >
+                      <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                      全部已处理
+                    </button>
+                  )}
                 </div>
                 {renderEmailListGroup(activeLectures)}
               </div>
@@ -566,21 +693,40 @@ export default function App() {
 
         {expiredEvents.length > 0 && (
           <div>
-            <button
-              type="button"
-              onClick={() => setExpiredEventsExpanded((v) => !v)}
-              className="flex h-8 w-full cursor-pointer items-center justify-between border-b border-hairline-soft px-1 text-xs text-ink-faint transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
-            >
-              <span className="flex items-center gap-1.5">
+            <div className="flex h-8 w-full items-center justify-between gap-2 border-b border-hairline-soft px-1 text-xs text-ink-faint">
+              <button
+                type="button"
+                onClick={() => setExpiredEventsExpanded((v) => !v)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+              >
                 {expiredEventsExpanded ? (
                   <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span>已结束活动与讲座（{expiredEvents.length} 封）</span>
-              </span>
-              <span className="text-[11px]">{expiredEventsExpanded ? "收起" : "展开"}</span>
-            </button>
+              </button>
+              <div className="flex shrink-0 items-center gap-2.5">
+                {expiredEvents.some((e) => !e.is_handled) && (
+                  <button
+                    type="button"
+                    onClick={() => handleSweep(expiredEvents, "已结束活动")}
+                    disabled={batchUpdateState.isPending}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-45"
+                  >
+                    <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                    全部已处理
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExpiredEventsExpanded((v) => !v)}
+                  className="cursor-pointer text-[11px] hover:text-ink"
+                >
+                  {expiredEventsExpanded ? "收起" : "展开"}
+                </button>
+              </div>
+            </div>
             {expiredEventsExpanded && renderEmailListGroup(expiredEvents)}
           </div>
         )}
@@ -615,6 +761,7 @@ export default function App() {
         activeView={activeView}
         selectedAccountId={selectedAccountId}
         counts={counts}
+        snoozedCount={snoozedEmails.length}
         activeJob={activeJob}
         syncing={isRunning}
         onSelectView={(v) => {
@@ -793,16 +940,32 @@ export default function App() {
               <>
                 {/* Top: Cora-style Borderless Editorial Briefing */}
                 {activeView === "all" && selectedRadarId === null && (
-                  <BriefingFrontpage
-                    accountId={selectedAccountId}
-                    timeWindow={timeWindow}
-                    emails={emails}
-                    onOpenEmailId={openEmailById}
-                  />
+                  <>
+                    <BriefingFrontpage
+                      accountId={selectedAccountId}
+                      timeWindow={timeWindow}
+                      emails={emails}
+                      onOpenEmailId={openEmailById}
+                    />
+                    <PrepCardsStrip
+                      cards={prepCards}
+                      onOpenEmail={openEmailById}
+                      onAskAgent={handleAskAgentByEmailId}
+                      onDismiss={(emailId) => dismissPrepCard.mutate(emailId)}
+                    />
+                  </>
                 )}
 
                 {/* Bottom: All Emails */}
-                {activeView === "all" && selectedRadarId !== null ? (
+                {activeView === "snoozed" ? (
+                  snoozedEmails.length > 0 ? (
+                    renderEmailListGroup(snoozedEmails)
+                  ) : (
+                    <div className="py-14 text-center text-xs text-ink-muted">
+                      暂无稍后提醒的邮件（悬浮邮件行点击时钟图标即可延后至指定时间）
+                    </div>
+                  )
+                ) : activeView === "all" && selectedRadarId !== null ? (
                   <section className="space-y-3">
                     <div className="flex items-center justify-between border-b border-hairline pb-2.5">
                       <div>
@@ -887,17 +1050,31 @@ export default function App() {
 
                       return (
                         <section key={sec.key}>
-                          <div className="mb-2 flex items-center gap-2 px-1">
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${sec.dot}`}
-                              aria-hidden="true"
-                            />
-                            <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-ink-muted">
-                              {sec.title}
-                            </h2>
-                            <span className="text-[11px] tabular-nums text-ink-faint">
-                              {headerCount}
-                            </span>
+                          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${sec.dot}`}
+                                aria-hidden="true"
+                              />
+                              <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-ink-muted">
+                                {sec.title}
+                              </h2>
+                              <span className="text-[11px] tabular-nums text-ink-faint">
+                                {headerCount}
+                              </span>
+                            </div>
+                            {sec.key === "fyi" && activeList.some((e) => !e.is_handled) && (
+                              <button
+                                type="button"
+                                onClick={() => handleSweep(activeList, "值得了解")}
+                                disabled={batchUpdateState.isPending}
+                                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-45"
+                                title="一键将「值得了解」全部标为已处理"
+                              >
+                                <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                                全部已处理
+                              </button>
+                            )}
                           </div>
                           {isEvents ? (
                             renderEventOpportunityContent(rawList)
@@ -973,12 +1150,12 @@ export default function App() {
 
                       return (
                         <section>
-                          <button
-                            type="button"
-                            onClick={() => setNoiseExpanded((v) => !v)}
-                            className="flex h-8 w-full cursor-pointer items-center justify-between border-y border-hairline-soft px-1 text-xs text-ink-muted transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/30"
-                          >
-                            <span className="flex min-w-0 items-center gap-1.5 truncate">
+                          <div className="flex h-8 w-full items-center justify-between gap-2 border-y border-hairline-soft px-1 text-xs text-ink-muted">
+                            <button
+                              type="button"
+                              onClick={() => setNoiseExpanded((v) => !v)}
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate text-left transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                            >
                               {noiseExpanded ? (
                                 <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               ) : (
@@ -992,11 +1169,29 @@ export default function App() {
                                   · {clusterLabels.join(" · ")}
                                 </span>
                               )}
-                            </span>
-                            <span className="shrink-0 text-[11px] text-ink-faint">
-                              {noiseExpanded ? "收起" : "展开查看"}
-                            </span>
-                          </button>
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              {noiseEmails.some((e) => !e.is_handled) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSweep(noiseEmails, "已过滤噪音")}
+                                  disabled={batchUpdateState.isPending}
+                                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-ink disabled:opacity-45"
+                                  title="一键将已过滤噪音全部标为已处理"
+                                >
+                                  <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                                  全部已处理
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setNoiseExpanded((v) => !v)}
+                                className="cursor-pointer text-[11px] text-ink-faint hover:text-ink"
+                              >
+                                {noiseExpanded ? "收起" : "展开查看"}
+                              </button>
+                            </div>
+                          </div>
                           {noiseExpanded && renderEmailListGroup(noiseEmails)}
                         </section>
                       );
@@ -1103,6 +1298,7 @@ export default function App() {
                 onToggleStarred={handleToggleStarred}
                 onCorrectCategory={handleCorrectCategory}
                 onQuickSenderRule={handleQuickSenderRule}
+                onSnooze={handleSnooze}
                 onAskAgent={(item, initialPrompt) => openAgent(item, initialPrompt)}
               />
             )}
@@ -1126,19 +1322,59 @@ export default function App() {
         </button>
       )}
 
-      {/* Quiet Bottom-Center Floating Toast: Status Notice */}
-      {activeToast && (
+      {/* Quiet Bottom-Center Floating Toast: Progressive Rule Suggestion */}
+      {ruleSuggestion && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-40 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-full border border-hairline bg-canvas py-1.5 pr-2 pl-4 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.10)] animate-toast-in"
+        >
+          <span className="truncate">{ruleSuggestion.reason}</span>
+          <Button
+            variant="accent"
+            size="sm"
+            onClick={() => {
+              const s = ruleSuggestion;
+              setRuleSuggestion(null);
+              handleQuickSenderRule(s.match_value, s.rule_type, "多次纠偏自动升级");
+            }}
+          >
+            {ruleSuggestion.rule_type === "vip" ? "设为重要发件人" : "一键屏蔽"}
+          </Button>
+          <button
+            type="button"
+            onClick={() => setRuleSuggestion(null)}
+            aria-label="忽略建议"
+            className="shrink-0 cursor-pointer rounded-full p-1 text-ink-faint transition-colors hover:bg-hover hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Quiet Bottom-Center Floating Toast: Status Notice (with Sweep Undo) */}
+      {!ruleSuggestion && activeToast && (
         <div
           role="status"
           aria-live="polite"
           className="fixed bottom-6 left-1/2 z-40 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-full border border-hairline bg-canvas px-4 py-2 text-xs text-ink-secondary shadow-[0_8px_28px_rgba(0,0,0,0.10)] animate-toast-in"
         >
           <span className="truncate">{activeToast}</span>
+          {lastSweptIds && lastSweptIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndoSweep}
+              className="shrink-0 cursor-pointer font-medium text-accent hover:underline"
+            >
+              撤销
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               if (banner) {
                 setBanner(null);
+                setLastSweptIds(null);
               } else if (errorToastText) {
                 setDismissedErrorText(errorToastText);
               }
@@ -1152,7 +1388,7 @@ export default function App() {
       )}
 
       {/* Quiet Bottom-Center Floating Toast: Cora Profile Bootstrap Prompt */}
-      {showProfileToast && profileReadiness && (
+      {!ruleSuggestion && showProfileToast && profileReadiness && (
         <div
           role="status"
           aria-live="polite"
