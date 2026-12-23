@@ -14,10 +14,12 @@ from app.api.agent import router as agent_router
 from app.api.briefings import router as briefings_router
 from app.api.emails import router as emails_router
 from app.api.materials import router as materials_router
+from app.api.prep_cards import router as prep_cards_router
 from app.api.profile import router as profile_router
 from app.api.radars import router as radars_router
 from app.api.rules import router as rules_router
 from app.api.settings import router as settings_router
+from app.api.style import router as style_router
 from app.db.database import db
 from app.db.repositories.job_repo import SyncJobRepository
 from app.services.event_bus import event_bus
@@ -66,6 +68,8 @@ app.include_router(agent_router)
 app.include_router(profile_router)
 app.include_router(radars_router)
 app.include_router(materials_router)
+app.include_router(style_router)
+app.include_router(prep_cards_router)
 
 
 @app.get("/api/events")

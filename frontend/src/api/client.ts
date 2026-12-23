@@ -11,9 +11,11 @@ import type {
   FeedbackSummary,
   FocusRadar,
   ImapPreset,
+  LocalActionProposal,
   MaterialCategory,
   PendingNotificationItem,
   PersonalMaterial,
+  PrepCard,
   ProfileBootstrapResult,
   ProfileCard,
   ProfileCardStatus,
@@ -21,7 +23,10 @@ import type {
   ProfileCardsResponse,
   ReplyDraft,
   RuleItem,
+  RuleSuggestion,
   RuleType,
+  StyleDNA,
+  StyleProfileResponse,
   SyncJob,
   TriageStats,
 } from "../types";
@@ -118,6 +123,7 @@ export const api = {
     group_threads?: boolean;
     hide_handled?: boolean;
     only_starred?: boolean;
+    only_snoozed?: boolean;
   }) => {
     const q = new URLSearchParams();
     if (params?.account_id) q.set("account_id", String(params.account_id));
@@ -126,6 +132,7 @@ export const api = {
     if (params?.group_threads === false) q.set("group_threads", "false");
     if (params?.hide_handled) q.set("hide_handled", "true");
     if (params?.only_starred) q.set("only_starred", "true");
+    if (params?.only_snoozed) q.set("only_snoozed", "true");
     const qs = q.toString();
     return request<{ emails: EmailItem[] }>(`/api/emails${qs ? `?${qs}` : ""}`);
   },
@@ -143,10 +150,29 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getEmail: (id: number) => request<{ email: EmailItem }>(`/api/emails/${id}`),
-  updateEmailState: (id: number, payload: { is_handled?: boolean; is_starred?: boolean }) =>
-    request<{ ok: boolean; is_handled: boolean; is_starred: boolean }>(`/api/emails/${id}/state`, {
+  getEmailCalendarUrl: (id: number) => `/api/emails/${id}/calendar.ics`,
+  updateEmailState: (
+    id: number,
+    payload: {
+      is_handled?: boolean;
+      is_starred?: boolean;
+      snoozed_until?: string | null;
+      clear_snooze?: boolean;
+    }
+  ) =>
+    request<{
+      ok: boolean;
+      is_handled: boolean;
+      is_starred: boolean;
+      snoozed_until?: string | null;
+    }>(`/api/emails/${id}/state`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+  batchUpdateEmailState: (emailIds: number[], isHandled: boolean) =>
+    request<{ ok: boolean; updated: number }>("/api/emails/batch-state", {
+      method: "POST",
+      body: JSON.stringify({ email_ids: emailIds, is_handled: isHandled }),
     }),
   correctCategory: (id: number, category: EmailCategory, note: string = "") =>
     request<{
@@ -154,6 +180,7 @@ export const api = {
       category: EmailCategory;
       original_category: string | null;
       feedback_id: number | null;
+      rule_suggestion?: RuleSuggestion | null;
     }>(`/api/emails/${id}/category`, {
       method: "PATCH",
       body: JSON.stringify({ category, note }),
@@ -219,6 +246,49 @@ export const api = {
     ),
   deleteAgentSession: (sessionId: number) =>
     request<{ ok: boolean }>(`/api/agent/sessions/${sessionId}`, { method: "DELETE" }),
+  confirmAgentAction: (messageId: number) =>
+    request<{
+      ok: boolean;
+      status: "applied";
+      summary: string;
+      action_proposal: LocalActionProposal;
+    }>(`/api/agent/actions/${messageId}/confirm`, { method: "POST" }),
+  dismissAgentAction: (messageId: number) =>
+    request<{
+      ok: boolean;
+      status: "dismissed";
+      action_proposal: LocalActionProposal;
+    }>(`/api/agent/actions/${messageId}/dismiss`, { method: "POST" }),
+
+  // v2.2 Ghostwriter Style Learning
+  getStyleProfile: () => request<StyleProfileResponse>("/api/style"),
+  syncStyleProfile: (limit = 80) =>
+    request<{ synced_count: number; sent_count: number; style_dna: StyleDNA | null }>(
+      "/api/style/sync",
+      {
+        method: "POST",
+        body: JSON.stringify({ limit }),
+      }
+    ),
+  updateStyleDNA: (payload: {
+    zh_tone?: string;
+    en_tone?: string;
+    greetings?: string[];
+    sign_offs?: string[];
+    habits?: string[];
+  }) =>
+    request<{ style_dna: StyleDNA }>("/api/style", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  // v3.0a Pre-Meeting / Pre-Event Prep Cards
+  listPrepCards: (windowHours = 48, refresh = false) =>
+    request<{ cards: PrepCard[] }>(
+      `/api/prep-cards?window_hours=${windowHours}&refresh=${refresh ? "true" : "false"}`
+    ),
+  dismissPrepCard: (emailId: number) =>
+    request<{ ok: boolean }>(`/api/prep-cards/${emailId}/dismiss`, { method: "POST" }),
 
   // v2.1 Cora-inspired Email Profile Bootstrap
   listProfileCards: () => request<ProfileCardsResponse>("/api/profile/cards"),
@@ -328,6 +398,7 @@ export interface AgentStreamCallbacks {
   onStatus?: (text: string) => void;
   onDelta?: (text: string) => void;
   onDraft?: (draft: ReplyDraft) => void;
+  onActionProposal?: (proposal: LocalActionProposal) => void;
   onCitations?: (items: AgentCitation[]) => void;
   onDone?: (data: {
     message_id: number;
@@ -335,6 +406,7 @@ export interface AgentStreamCallbacks {
     content: string;
     citations: AgentCitation[];
     draft: ReplyDraft | null;
+    action_proposal?: LocalActionProposal | null;
     latency_ms: number;
   }) => void;
   onError?: (message: string) => void;
@@ -378,6 +450,8 @@ export async function streamAgentChat(
       callbacks.onDelta?.(String(parsed.text || ""));
     } else if (eventName === "draft") {
       callbacks.onDraft?.(parsed as unknown as ReplyDraft);
+    } else if (eventName === "action_proposal") {
+      callbacks.onActionProposal?.(parsed as unknown as LocalActionProposal);
     } else if (eventName === "citations") {
       callbacks.onCitations?.((parsed.items as AgentCitation[]) || []);
     } else if (eventName === "done") {
@@ -388,6 +462,7 @@ export async function streamAgentChat(
           content: string;
           citations: AgentCitation[];
           draft: ReplyDraft | null;
+          action_proposal?: LocalActionProposal | null;
           latency_ms: number;
         }
       );

@@ -66,6 +66,7 @@ export interface EmailItem {
   snippet: string;
   is_handled: boolean;
   is_starred: boolean;
+  snoozed_until?: string | null;
   has_attachments?: boolean;
   thread_key?: string;
   thread_count?: number;
@@ -159,6 +160,22 @@ export interface AgentSession {
   updated_at: string;
 }
 
+export type ActionProposalType =
+  | "add_vip_rule"
+  | "add_block_rule"
+  | "create_focus_radar"
+  | "add_profile_card";
+
+export type ActionProposalStatus = "pending" | "applied" | "dismissed";
+
+export interface LocalActionProposal {
+  action_type: ActionProposalType;
+  title: string;
+  description: string;
+  payload: Record<string, unknown>;
+  status: ActionProposalStatus;
+}
+
 export interface AgentMessage {
   id: number;
   session_id: number;
@@ -166,8 +183,60 @@ export interface AgentMessage {
   content: string;
   citations: AgentCitation[];
   draft: ReplyDraft | null;
+  action_proposal?: LocalActionProposal | null;
   latency_ms?: number;
   created_at: string;
+}
+
+export interface RuleSuggestion {
+  rule_type: RuleType;
+  match_value: string;
+  count: number;
+  reason: string;
+}
+
+export interface StyleDNA {
+  zh_tone: string;
+  en_tone: string;
+  greetings: string[];
+  sign_offs: string[];
+  habits: string[];
+  sample_count: number;
+  updated_at?: string;
+}
+
+export interface SentStyleSample {
+  id: number;
+  to_emails: string;
+  subject: string;
+  body_clean: string;
+  language: string;
+  sent_at: string;
+}
+
+export interface StyleProfileResponse {
+  style_dna: StyleDNA | null;
+  sent_count: number;
+  recent_samples: SentStyleSample[];
+}
+
+export interface PrepCard {
+  email_id: number;
+  account_name: string;
+  sender_name: string;
+  subject: string;
+  event_title: string;
+  event_time: string | null;
+  event_end_at: string | null;
+  location: string | null;
+  meeting_url: string | null;
+  meeting_platform: string | null;
+  meeting_code: string | null;
+  checklist: string[];
+  context_summary: string;
+  related_count: number;
+  has_attachments: boolean;
+  generated_at: string;
 }
 
 export interface BriefingHighlight {

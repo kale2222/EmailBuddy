@@ -157,8 +157,19 @@ export function useUpdateEmailState() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, is_handled, is_starred }: { id: number; is_handled?: boolean; is_starred?: boolean }) =>
-      api.updateEmailState(id, { is_handled, is_starred }),
+    mutationFn: ({
+      id,
+      is_handled,
+      is_starred,
+      snoozed_until,
+      clear_snooze,
+    }: {
+      id: number;
+      is_handled?: boolean;
+      is_starred?: boolean;
+      snoozed_until?: string | null;
+      clear_snooze?: boolean;
+    }) => api.updateEmailState(id, { is_handled, is_starred, snoozed_until, clear_snooze }),
     onMutate: async (vars) => {
       await qc.cancelQueries({ queryKey: ["emails"] });
       const prevLists = qc.getQueriesData<EmailItem[]>({ queryKey: ["emails"] });
@@ -171,6 +182,11 @@ export function useUpdateEmailState() {
                 ...item,
                 is_handled: vars.is_handled ?? item.is_handled,
                 is_starred: vars.is_starred ?? item.is_starred,
+                snoozed_until: vars.clear_snooze
+                  ? null
+                  : vars.snoozed_until !== undefined
+                    ? vars.snoozed_until
+                    : item.snoozed_until,
               }
             : item
         );
@@ -182,6 +198,11 @@ export function useUpdateEmailState() {
               ...old,
               is_handled: vars.is_handled ?? old.is_handled,
               is_starred: vars.is_starred ?? old.is_starred,
+              snoozed_until: vars.clear_snooze
+                ? null
+                : vars.snoozed_until !== undefined
+                  ? vars.snoozed_until
+                  : old.snoozed_until,
             }
           : old
       );
@@ -193,7 +214,52 @@ export function useUpdateEmailState() {
     },
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: ["snoozedEmails"] });
+      qc.invalidateQueries({ queryKey: ["prepCards"] });
       qc.invalidateQueries({ queryKey: queryKeys.emailDetail(vars.id) });
+    },
+  });
+}
+
+export function useSnoozedEmails(accountId: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ["snoozedEmails", accountId ?? "all"],
+    queryFn: async () =>
+      (await api.listEmails({ account_id: accountId, only_snoozed: true, group_threads: false }))
+        .emails,
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useBatchUpdateEmailState() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ emailIds, isHandled }: { emailIds: number[]; isHandled: boolean }) =>
+      api.batchUpdateEmailState(emailIds, isHandled),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: ["prepCards"] });
+      qc.invalidateQueries({ queryKey: ["briefing"] });
+    },
+  });
+}
+
+export function usePrepCards(enabled = true) {
+  return useQuery({
+    queryKey: ["prepCards"],
+    queryFn: async () => (await api.listPrepCards(48, false)).cards,
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useDismissPrepCard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (emailId: number) => api.dismissPrepCard(emailId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["prepCards"] });
     },
   });
 }
